@@ -13,7 +13,7 @@ export const requireAuth = async (req, res, next) => {
       select: { activeSessionId: true, status: true },
     });
 
-    if (!student || student.status !== 'active') {
+    if (!student || (student.status !== 'active' && student.status !== 'alumni')) {
       req.session.destroy();
       return res.status(401).json({ message: 'Your student account is no longer active.' });
     }

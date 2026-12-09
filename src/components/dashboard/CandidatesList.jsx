@@ -1,14 +1,18 @@
 import DashboardLayout from './DashboardLayout';
+import { useHydratedElection } from '../../hooks/useHydratedElection';
 
-const CandidatesList = ({ user, onNavigate, election, onSelectCandidateProfile }) => {
+const CandidatesList = ({ user, onNavigate, election, onSelectElection, onSelectCandidateProfile }) => {
+  const { activeElection, loadingElection } = useHydratedElection(election, onSelectElection, onNavigate);
+
   const candidates = [];
-  if (election && Array.isArray(election.candidates)) {
-    election.candidates.forEach(c => {
+  if (activeElection && Array.isArray(activeElection.candidates)) {
+    activeElection.candidates.forEach(c => {
       const normalizedPosition = c.position
         ? c.position.trim().replace(/\s+/g, ' ').toLowerCase().split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
         : '';
       candidates.push({
         id: c.id,
+        electionId: activeElection.id,
         name: c.fullName,
         position: normalizedPosition,
         party: c.studentId,
@@ -36,12 +40,17 @@ const CandidatesList = ({ user, onNavigate, election, onSelectCandidateProfile }
         <header className="mb-lg">
           <h1 className="font-headline-lg text-headline-lg md:text-display text-on-surface mb-xs font-bold">Candidates List</h1>
           <p className="font-body-lg text-body-lg text-on-surface-variant max-w-3xl leading-relaxed">
-            Review the profiles and manifestos of all candidates running in the {election?.title || 'this election'}.
+            Review the profiles and manifestos of all candidates running in the {activeElection?.title || 'this election'}.
           </p>
         </header>
 
         {/* Candidate Grid */}
-        {candidates.length === 0 ? (
+        {loadingElection ? (
+          <div className="p-xl rounded-xl bg-white border border-outline-variant text-center">
+            <div className="animate-spin h-8 w-8 border-4 border-primary border-t-transparent rounded-full mx-auto mb-3" />
+            <p className="text-sm font-semibold text-on-surface-variant">Loading candidates...</p>
+          </div>
+        ) : candidates.length === 0 ? (
           <div className="p-xl rounded-xl bg-surface-container/30 border border-outline/10 text-center text-outline">
             <span className="material-symbols-outlined text-[48px] mb-2">groups</span>
             <p className="text-sm font-semibold">No candidates registered in this election.</p>
@@ -58,7 +67,15 @@ const CandidatesList = ({ user, onNavigate, election, onSelectCandidateProfile }
                 className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 flex flex-col items-center text-center cursor-pointer shadow-sm hover:shadow-md hover:border-primary/50 transition-all active:scale-[0.98] group"
               >
                 <div className="w-24 h-24 rounded-full border-4 border-surface-container-lowest shadow-sm overflow-hidden mb-4 group-hover:scale-105 transition-transform">
-                  <img src={candidate.photo} alt={candidate.name} className="w-full h-full object-cover" />
+                  <img
+                    src={candidate.photo}
+                    alt={candidate.name}
+                    className="w-full h-full object-cover"
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = '/images.jpg';
+                    }}
+                  />
                 </div>
                 <h3 className="font-headline-md text-[18px] text-on-surface font-bold group-hover:text-primary transition-colors">{candidate.name}</h3>
                 <span className="bg-primary-container text-on-primary-container px-3 py-1 rounded-full text-[10px] font-bold tracking-wider mt-2 mb-2 uppercase">

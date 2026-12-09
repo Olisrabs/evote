@@ -45,8 +45,16 @@ export default function VoterRegistry({ onNavigate }) {
 
   // Academic session progression states
   const [showSessionModal, setShowSessionModal] = useState(false);
-  const [finalYearCheckboxes, setFinalYearCheckboxes] = useState({ '400': true, '500': true, '600': false });
+  const [sessionName, setSessionName] = useState(`${new Date().getFullYear() - 1}/${new Date().getFullYear()} Academic Session`);
   const [sessionLoading, setSessionLoading] = useState(false);
+  const [progressionPreview, setProgressionPreview] = useState(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  // Department configurations state
+  const [showDeptModal, setShowDeptModal] = useState(false);
+  const [deptConfigs, setDeptConfigs] = useState([]);
+  const [deptLoading, setDeptLoading] = useState(false);
+  const [savingDept, setSavingDept] = useState(false);
 
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);     // DEV: manual add
@@ -221,14 +229,69 @@ export default function VoterRegistry({ onNavigate }) {
     }
   };
 
+  const fetchProgressionPreview = async () => {
+    setPreviewLoading(true);
+    try {
+      const r = await fetch('/api/admin/academic/preview-progression', { credentials: 'include' });
+      if (r.ok) {
+        const data = await r.json();
+        setProgressionPreview(data);
+      }
+    } catch (err) {
+      console.error('Failed to load progression preview:', err);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const fetchDeptConfigs = async () => {
+    setDeptLoading(true);
+    try {
+      const r = await fetch('/api/admin/departments', { credentials: 'include' });
+      if (r.ok) {
+        const data = await r.json();
+        setDeptConfigs(data.departments || []);
+      }
+    } catch (err) {
+      console.error('Failed to load department configs:', err);
+    } finally {
+      setDeptLoading(false);
+    }
+  };
+
+  const handleUpdateDeptConfig = async (deptName, newDuration) => {
+    setSavingDept(true);
+    try {
+      const r = await fetch('/api/admin/departments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          department: deptName,
+          durationYears: newDuration,
+          maxLevel: newDuration * 100,
+        }),
+      });
+      if (r.ok) {
+        await fetchDeptConfigs();
+        await fetchProgressionPreview();
+      }
+    } catch (err) {
+      console.error('Failed to update department config:', err);
+    } finally {
+      setSavingDept(false);
+    }
+  };
+
   const handleAdvanceSession = async () => {
-    const selectedLevels = Object.keys(finalYearCheckboxes).filter(lvl => finalYearCheckboxes[lvl]);
-    if (selectedLevels.length === 0) {
-      setError('Please select at least one final year level to graduate.');
+    if (!sessionName.trim()) {
+      setError('Please provide a name for this academic session.');
       return;
     }
     
-    const confirmMsg = `WARNING: Are you sure you want to complete the current academic session?\n\nThis will:\n1. Graduate all active students in levels: ${selectedLevels.join(', ')} (status set to Alumni).\n2. Automatically increment the level of all other active students by 100.\n\nThis action CANNOT be undone. Proceed?`;
+    const graduatingText = progressionPreview ? `${progressionPreview.totalGraduating} final-year students` : 'all final-year students';
+    const advancingText = progressionPreview ? `${progressionPreview.totalAdvancing} active students` : 'all other active students';
+    const confirmMsg = `WARNING: Are you sure you want to complete '${sessionName}'?\n\nThis will:\n1. Graduate ${graduatingText} to Alumni status based on each department's program duration.\n2. Automatically increment the level of ${advancingText} by 100.\n3. Take a permanent audit snapshot of student records.\n\nThis action CANNOT be undone. Proceed?`;
     if (!window.confirm(confirmMsg)) return;
 
     setSessionLoading(true);
@@ -238,14 +301,14 @@ export default function VoterRegistry({ onNavigate }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ finalYearLevels: selectedLevels }),
+        body: JSON.stringify({ sessionName }),
       });
       const data = await r.json();
       if (!r.ok) throw new Error(data.message);
-      setSuccess('Academic session completed and student levels advanced successfully!');
+      setSuccess(data.message || 'Academic session completed and student levels advanced successfully!');
       setShowSessionModal(false);
       fetchVoters();
-      setTimeout(() => setSuccess(''), 5000);
+      setTimeout(() => setSuccess(''), 6000);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -260,24 +323,37 @@ export default function VoterRegistry({ onNavigate }) {
           <h2 className="text-2xl font-bold text-on-surface">Voter Registry</h2>
           <p className="text-sm text-outline">Manage eligible student voters. Upload CSV lists and control access.</p>
         </div>
-        <div className="flex items-center gap-2">
-          {/* DEV ONLY — remove this button before production */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* DEV ONLY — manual add single student */}
           <button
             onClick={() => setShowAddModal(true)}
-            className="bg-secondary/10 text-secondary border border-secondary/20 px-4 py-2.5 rounded-xl font-semibold hover:bg-secondary/20 transition-all flex items-center gap-2 text-sm"
+            className="bg-secondary/10 text-secondary border border-secondary/20 px-3.5 py-2.5 rounded-xl font-semibold hover:bg-secondary/20 transition-all flex items-center gap-1.5 text-sm"
           >
             <span className="material-symbols-outlined text-[16px]">person_add</span>
             Add Student
-            <span className="text-[10px] font-bold bg-secondary text-white px-1.5 py-0.5 rounded-md ml-1">DEV</span>
+            <span className="text-[10px] font-bold bg-secondary text-white px-1.5 py-0.5 rounded-md ml-0.5">DEV</span>
           </button>
           <button
-            onClick={() => setShowSessionModal(true)}
-            className="bg-primary/10 text-primary border border-primary/20 px-4 py-2.5 rounded-xl font-semibold hover:bg-primary/20 transition-all flex items-center gap-2 text-sm"
+            onClick={() => {
+              setShowDeptModal(true);
+              fetchDeptConfigs();
+            }}
+            className="bg-surface-container text-on-surface border border-outline/20 px-3.5 py-2.5 rounded-xl font-semibold hover:bg-surface-container-high transition-all flex items-center gap-1.5 text-sm"
+          >
+            <span className="material-symbols-outlined text-[18px]">school</span>
+            Program Durations
+          </button>
+          <button
+            onClick={() => {
+              setShowSessionModal(true);
+              fetchProgressionPreview();
+            }}
+            className="bg-primary/10 text-primary border border-primary/20 px-4 py-2.5 rounded-xl font-semibold hover:bg-primary/20 transition-all flex items-center gap-2 text-sm shadow-sm"
           >
             <span className="material-symbols-outlined text-[18px]">update</span>
             Academic Session
           </button>
-          <button onClick={() => setShowUploadModal(true)} className="bg-surface-container text-on-surface border border-outline/20 px-5 py-2.5 rounded-xl font-semibold hover:bg-surface-variant transition-all flex items-center gap-2">
+          <button onClick={() => setShowUploadModal(true)} className="bg-primary text-on-primary border border-primary/30 px-4 py-2.5 rounded-xl font-semibold hover:bg-primary/90 transition-all flex items-center gap-2 text-sm shadow-sm">
             <span className="material-symbols-outlined text-[18px]">upload_file</span> Upload CSV
           </button>
         </div>
@@ -389,17 +465,30 @@ export default function VoterRegistry({ onNavigate }) {
                     <td className="px-6 py-4 text-outline text-xs"><div>{voter.faculty}</div><div className="text-[11px]">{voter.department}</div></td>
                     <td className="px-6 py-4 text-outline">{voter.level}</td>
                     <td className="px-6 py-4">
-                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${voter.status === 'active' ? 'bg-primary/10 text-primary' : 'bg-error/10 text-error'}`}>
-                        {voter.status === 'active' ? 'Active' : 'Inactive'}
+                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
+                        voter.status === 'active' 
+                          ? 'bg-primary/10 text-primary' 
+                          : voter.status === 'alumni'
+                            ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/20'
+                            : 'bg-error/10 text-error'
+                      }`}>
+                        {voter.status === 'alumni' && <span className="material-symbols-outlined text-[13px]">school</span>}
+                        {voter.status === 'active' ? 'Active' : voter.status === 'alumni' ? 'Alumni' : 'Inactive'}
                       </span>
                     </td>
                     <td className="px-6 py-4 text-right">
                       <button
                         onClick={() => handleToggleStatus(voter)}
                         disabled={togglingId === voter.matricNo}
-                        className={`text-xs px-3 py-1.5 rounded-lg font-semibold transition-colors disabled:opacity-50 ${voter.status === 'active' ? 'bg-error/10 text-error hover:bg-error/20' : 'bg-primary/10 text-primary hover:bg-primary/20'}`}
+                        className={`text-xs px-3 py-1.5 rounded-lg font-semibold transition-colors disabled:opacity-50 ${
+                          voter.status === 'active' 
+                            ? 'bg-error/10 text-error hover:bg-error/20' 
+                            : voter.status === 'alumni'
+                              ? 'bg-secondary/15 text-secondary hover:bg-secondary/25'
+                              : 'bg-primary/10 text-primary hover:bg-primary/20'
+                        }`}
                       >
-                        {togglingId === voter.matricNo ? '...' : voter.status === 'active' ? 'Deactivate' : 'Activate'}
+                        {togglingId === voter.matricNo ? '...' : voter.status === 'active' ? 'Deactivate' : voter.status === 'alumni' ? 'Reactivate' : 'Activate'}
                       </button>
                     </td>
                   </tr>
@@ -541,52 +630,119 @@ export default function VoterRegistry({ onNavigate }) {
         </div>
       )}
 
-      {/* Academic Session Modal */}
+      {/* Academic Session Progression Modal */}
       {showSessionModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-on-surface/50 backdrop-blur-sm">
-          <div className="bg-surface border border-outline/20 rounded-3xl p-7 w-full max-w-lg shadow-2xl animate-scaleUp">
+          <div className="bg-surface border border-outline/20 rounded-3xl p-7 w-full max-w-2xl shadow-2xl animate-scaleUp max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-4">
-              <h3 className="text-xl font-bold text-on-surface">Manage Academic Session</h3>
+              <div>
+                <h3 className="text-xl font-bold text-on-surface">Complete Academic Session</h3>
+                <p className="text-xs text-outline mt-0.5">Department-aware graduation and automatic student level advancement</p>
+              </div>
               <button onClick={() => { setShowSessionModal(false); setError(''); }} className="text-outline hover:text-on-surface p-1">
                 <span className="material-symbols-outlined">close</span>
               </button>
             </div>
             
-            <div className="bg-primary/10 border border-primary/20 text-primary p-4 rounded-xl text-xs mb-6 space-y-2">
-              <p className="font-bold flex items-center gap-1">
-                <span className="material-symbols-outlined text-[16px]">info</span> About Session Progression:
+            <div className="bg-primary/10 border border-primary/20 text-primary p-4 rounded-2xl text-xs mb-5 space-y-2">
+              <p className="font-bold flex items-center gap-1.5 text-sm">
+                <span className="material-symbols-outlined text-[18px]">verified</span> How Department-Aware Progression Works:
               </p>
               <p className="leading-relaxed">
-                Completing the academic session will automatically advance all active students by 100 level (e.g. 100 &rarr; 200, 300 Level &rarr; 400 Level).
+                Each department has an established program duration (e.g. <strong>4 years</strong> for B.Sc. disciplines, <strong>5 years</strong> for Engineering/Law, <strong>6 years</strong> for Medicine).
               </p>
-              <p className="leading-relaxed">
-                Students currently in their final year will be updated to <strong>Alumni</strong> status, restricting them from voting in future elections.
-              </p>
+              <ul className="list-disc pl-5 space-y-1">
+                <li>Active students currently at or exceeding their department's graduation level will transition to <strong>Alumni</strong> (restricting voting in future elections while retaining read-only access to historical receipts).</li>
+                <li>All other active undergraduates will advance by <strong>+100 Level</strong> (e.g. 100L &rarr; 200L, Engineering 400L &rarr; 500L).</li>
+                <li>An immutable audit snapshot is permanently archived for historical records.</li>
+              </ul>
             </div>
 
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-outline uppercase tracking-wider mb-2">
-                  Select Final Year Levels to Graduate (Alumni):
+                <label className="block text-xs font-bold text-outline uppercase tracking-wider mb-1.5">
+                  Academic Session Name *
                 </label>
-                <div className="space-y-2">
-                  {['400', '500', '600'].map(lvl => (
-                    <label key={lvl} className="flex items-center gap-3 p-3 bg-surface-container rounded-xl border border-outline/10 hover:border-primary/30 transition-colors cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={finalYearCheckboxes[lvl] || false}
-                        onChange={e => setFinalYearCheckboxes(p => ({ ...p, [lvl]: e.target.checked }))}
-                        className="rounded border-outline/30 text-primary focus:ring-primary w-4 h-4"
-                      />
-                      <span className="text-sm font-semibold text-on-surface">{lvl} Level / {lvl}</span>
-                    </label>
-                  ))}
-                </div>
+                <input
+                  type="text"
+                  value={sessionName}
+                  onChange={e => setSessionName(e.target.value)}
+                  placeholder="e.g. 2023/2024 Academic Session"
+                  className="w-full bg-surface-container border border-outline/20 rounded-xl px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:border-primary font-medium"
+                />
               </div>
+
+              {/* Live Preview Summary Cards */}
+              {previewLoading ? (
+                <div className="p-8 text-center bg-surface-container/40 rounded-2xl animate-pulse">
+                  <span className="material-symbols-outlined animate-spin text-3xl text-primary">sync</span>
+                  <p className="text-xs font-medium text-outline mt-2">Calculating department progression statistics...</p>
+                </div>
+              ) : progressionPreview ? (
+                <div>
+                  <div className="grid grid-cols-3 gap-3 mb-4">
+                    <div className="bg-surface-container p-3.5 rounded-2xl border border-outline/10 text-center">
+                      <div className="text-xs text-outline font-semibold mb-1">Active Students</div>
+                      <div className="text-xl font-bold text-on-surface">{progressionPreview.totalActive}</div>
+                    </div>
+                    <div className="bg-purple-500/10 border border-purple-500/20 p-3.5 rounded-2xl text-center">
+                      <div className="text-xs text-purple-700 dark:text-purple-300 font-semibold mb-1 flex items-center justify-center gap-1">
+                        <span className="material-symbols-outlined text-[15px]">school</span> To Alumni
+                      </div>
+                      <div className="text-xl font-bold text-purple-700 dark:text-purple-300">{progressionPreview.totalGraduating}</div>
+                    </div>
+                    <div className="bg-primary/10 border border-primary/20 p-3.5 rounded-2xl text-center">
+                      <div className="text-xs text-primary font-semibold mb-1 flex items-center justify-center gap-1">
+                        <span className="material-symbols-outlined text-[15px]">trending_up</span> Advancing (+100)
+                      </div>
+                      <div className="text-xl font-bold text-primary">{progressionPreview.totalAdvancing}</div>
+                    </div>
+                  </div>
+
+                  {/* Department Breakdown Preview Table */}
+                  <div className="border border-outline/15 rounded-2xl overflow-hidden mb-4">
+                    <div className="bg-surface-container-high px-4 py-2 text-xs font-bold text-outline flex justify-between items-center">
+                      <span>Department Progression Preview</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowSessionModal(false);
+                          setShowDeptModal(true);
+                          fetchDeptConfigs();
+                        }}
+                        className="text-primary hover:underline font-semibold flex items-center gap-1"
+                      >
+                        <span className="material-symbols-outlined text-[14px]">tune</span> Adjust Program Durations
+                      </button>
+                    </div>
+                    <div className="max-h-48 overflow-y-auto divide-y divide-outline/10 text-xs">
+                      {progressionPreview.departments.map(d => (
+                        <div key={d.department} className="px-4 py-2.5 flex items-center justify-between hover:bg-surface-container/30 transition-colors">
+                          <div>
+                            <span className="font-semibold text-on-surface">{d.department}</span>
+                            <span className="ml-2 text-[10px] text-outline px-2 py-0.5 rounded-full bg-surface-container border border-outline/10">
+                              Max: {d.maxLevel}L
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className="text-purple-600 dark:text-purple-400 font-semibold">
+                              {d.graduatingCount} graduating
+                            </span>
+                            <span className="text-outline">|</span>
+                            <span className="text-primary font-semibold">
+                              {d.advancingCount} advancing
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
 
               {error && <div className="bg-error/10 border border-error/20 text-error px-4 py-3 rounded-xl text-sm flex items-center gap-2"><span className="material-symbols-outlined text-[16px]">error</span>{error}</div>}
 
-              <div className="flex gap-3 pt-4 border-t border-outline/10">
+              <div className="flex gap-3 pt-3 border-t border-outline/10">
                 <button
                   type="button"
                   onClick={() => { setShowSessionModal(false); setError(''); }}
@@ -596,13 +752,81 @@ export default function VoterRegistry({ onNavigate }) {
                 </button>
                 <button
                   onClick={handleAdvanceSession}
-                  disabled={sessionLoading}
+                  disabled={sessionLoading || previewLoading}
                   className="flex-1 bg-primary text-on-primary py-3 rounded-xl font-bold shadow-lg shadow-primary/20 hover:bg-primary/90 transition-all disabled:opacity-75 flex items-center justify-center gap-2"
                 >
                   {sessionLoading ? <span className="material-symbols-outlined animate-spin text-[18px]">refresh</span> : <span className="material-symbols-outlined text-[18px]">update</span>}
-                  {sessionLoading ? 'Advancing...' : 'Complete Session'}
+                  {sessionLoading ? 'Completing Session...' : 'Confirm & Advance Session'}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Program Durations Management Modal */}
+      {showDeptModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-on-surface/50 backdrop-blur-sm">
+          <div className="bg-surface border border-outline/20 rounded-3xl p-7 w-full max-w-2xl shadow-2xl animate-scaleUp max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center mb-4">
+              <div>
+                <h3 className="text-xl font-bold text-on-surface">Department Program Durations</h3>
+                <p className="text-xs text-outline mt-0.5">Configure graduation levels by department (4-Year, 5-Year, or 6-Year)</p>
+              </div>
+              <button onClick={() => setShowDeptModal(false)} className="text-outline hover:text-on-surface p-1">
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+
+            <div className="bg-surface-container/60 p-3.5 rounded-2xl text-xs text-outline mb-4">
+              Standard degree durations determine when students graduate to Alumni. For example, <strong>400L</strong> for standard degrees, <strong>500L</strong> for Engineering / Law / Pharmacy, and <strong>600L</strong> for Medicine & Surgery.
+            </div>
+
+            {deptLoading ? (
+              <div className="p-8 text-center text-outline">
+                <span className="material-symbols-outlined animate-spin text-3xl text-primary">sync</span>
+                <p className="text-xs mt-2">Loading department configurations...</p>
+              </div>
+            ) : (
+              <div className="border border-outline/15 rounded-2xl overflow-hidden divide-y divide-outline/10 text-sm">
+                <div className="bg-surface-container-high px-4 py-2.5 grid grid-cols-12 text-xs font-bold text-outline">
+                  <div className="col-span-5">Department</div>
+                  <div className="col-span-4">Faculty</div>
+                  <div className="col-span-3 text-right">Program Duration</div>
+                </div>
+                {deptConfigs.map(dept => (
+                  <div key={dept.id || dept.department} className="px-4 py-3 grid grid-cols-12 items-center hover:bg-surface-container/20 transition-colors">
+                    <div className="col-span-5 font-semibold text-on-surface truncate pr-2" title={dept.department}>
+                      {dept.department}
+                    </div>
+                    <div className="col-span-4 text-xs text-outline truncate pr-2">
+                      {dept.faculty || '—'}
+                    </div>
+                    <div className="col-span-3 text-right">
+                      <select
+                        value={dept.durationYears}
+                        disabled={savingDept}
+                        onChange={e => handleUpdateDeptConfig(dept.department, parseInt(e.target.value, 10))}
+                        className="bg-surface-container border border-outline/20 rounded-lg px-2.5 py-1 text-xs font-semibold text-on-surface focus:border-primary focus:outline-none"
+                      >
+                        <option value={4}>4 Yrs (400L)</option>
+                        <option value={5}>5 Yrs (500L)</option>
+                        <option value={6}>6 Yrs (600L)</option>
+                      </select>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex justify-end pt-5">
+              <button
+                type="button"
+                onClick={() => setShowDeptModal(false)}
+                className="bg-primary text-on-primary px-6 py-2.5 rounded-xl font-bold hover:bg-primary/90 transition-colors text-sm shadow-sm"
+              >
+                Done
+              </button>
             </div>
           </div>
         </div>

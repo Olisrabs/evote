@@ -1,8 +1,32 @@
+import { useState, useEffect } from 'react';
 import DashboardLayout from './DashboardLayout';
 
-const CandidateProfile = ({ user, onNavigate, candidate, previousPage }) => {
+const CandidateProfile = ({ user, onNavigate, candidate, election, previousPage }) => {
+  const [resolvedPhoto, setResolvedPhoto] = useState(null);
+
+  const electionId = candidate?.electionId || election?.id;
+  const directPhoto = candidate?.photo || candidate?.photoUrl
+    || election?.candidates?.find(c => c.id === candidate?.id)?.photoUrl
+    || null;
+
+  useEffect(() => {
+    setResolvedPhoto(null);
+    if (!candidate?.id || directPhoto || !electionId) return;
+    let cancelled = false;
+    fetch(`/api/elections/${electionId}`, { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.election?.candidates) return;
+        const match = data.election.candidates.find(c => c.id === candidate.id);
+        if (match?.photoUrl) setResolvedPhoto(match.photoUrl);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [candidate?.id, directPhoto, electionId]);
+
   const handleBackClick = () => {
-    onNavigate(previousPage || 'ballot');
+    const target = previousPage && previousPage !== 'candidate' ? previousPage : 'ballot';
+    onNavigate(target);
   };
 
   if (!candidate) {
@@ -20,7 +44,7 @@ const CandidateProfile = ({ user, onNavigate, candidate, previousPage }) => {
   const position = candidate.position
     ? candidate.position.trim().replace(/\s+/g, ' ').toLowerCase().split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
     : 'Candidate';
-  const photo = candidate.photo || candidate.photoUrl || '/images.jpg';
+  const photo = directPhoto || resolvedPhoto || '/images.jpg';
   const manifesto = candidate.manifesto || 'No manifesto details provided by the candidate.';
   const summary = candidate.description || candidate.manifestoSummary || '';
 
@@ -46,6 +70,10 @@ const CandidateProfile = ({ user, onNavigate, candidate, previousPage }) => {
                 alt={`${name} Portrait`} 
                 className="w-full h-full object-cover" 
                 src={photo}
+                onError={(e) => {
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = '/images.jpg';
+                }}
               />
             </div>
             <div className="absolute bottom-2 right-2 bg-secondary text-white rounded-full p-1.5 shadow-lg ring-2 ring-white hover:scale-110 transition-transform">

@@ -407,40 +407,176 @@ router.get('/stats', async (req, res) => {
   }
 });
 
-// ── POST /api/admin/academic/advance-session ─────────────────────────
-// Complete the current academic session and advance levels
-router.post('/academic/advance-session', async (req, res) => {
+// ── GET /api/admin/departments ───────────────────────────────────────
+// Lists all configured departments with their durations and graduation levels
+router.get('/departments', async (req, res) => {
   try {
-    const { finalYearLevels } = req.body;
-    
-    // Ensure finalYearLevels is an array of strings
-    const levelsToGraduate = Array.isArray(finalYearLevels) && finalYearLevels.length > 0
-      ? finalYearLevels.map(l => String(l).trim())
-      : ['400', '500', '600', '400 Level', '500 Level', '600 Level'];
+    const departments = await prisma.departmentConfig.findMany({
+      orderBy: { department: 'asc' },
+    });
+    return res.status(200).json({ departments });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
 
-    // We do this in a single transaction
-    await prisma.$transaction(async (tx) => {
-      // 1. Mark final year students as alumni status
-      for (const lvl of levelsToGraduate) {
-        await tx.$executeRaw`
-          UPDATE eligible_voters
-          SET status = 'alumni', level = 'alumni'
-          WHERE status = 'active' AND (LOWER(level) = LOWER(${lvl}) OR regexp_replace(level, '[^0-9]', '', 'g') = ${lvl});
-        `;
+// ── POST /api/admin/departments ──────────────────────────────────────
+// Upsert or edit department duration and max level
+router.post('/departments', async (req, res) => {
+  try {
+    const { department, faculty, durationYears, maxLevel } = req.body;
+    if (!department) {
+      return res.status(400).json({ message: 'Department name is required.' });
+    }
+
+    const duration = parseInt(durationYears, 10) || 4;
+    const maxLvl = parseInt(maxLevel, 10) || (duration * 100);
+
+    const config = await prisma.departmentConfig.upsert({
+      where: { department: department.trim() },
+      update: {
+        faculty: faculty ? faculty.trim() : undefined,
+        durationYears: duration,
+        maxLevel: maxLvl,
+      },
+      create: {
+        department: department.trim(),
+        faculty: faculty ? faculty.trim() : null,
+        durationYears: duration,
+        maxLevel: maxLvl,
+      },
+    });
+
+    clearCache('departments');
+    return res.status(200).json({ department: config, message: 'Department configuration updated successfully.' });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+// ── GET /api/admin/academic/preview-progression ──────────────────────
+// Previews how many students in each department will graduate vs advance
+router.get('/academic/preview-progression', async (req, res) => {
+  try {
+    const [deptConfigs, activeVoters] = await Promise.all([
+      prisma.departmentConfig.findMany(),
+      prisma.eligibleVoter.findMany({
+        where: { status: 'active' },
+        select: { department: true, level: true },
+      }),
+    ]);
+
+    const configMap = {};
+    for (const d of deptConfigs) {
+      configMap[d.department.toLowerCase().trim()] = d.maxLevel;
+    }
+
+    const deptBreakdown = {};
+    let totalGraduating = 0;
+    let totalAdvancing = 0;
+
+    for (const voter of activeVoters) {
+      const deptKey = (voter.department || 'Unspecified').toLowerCase().trim();
+      const rawDept = voter.department || 'Unspecified';
+      const maxLvl = configMap[deptKey] ?? 400; // default to 400L if unconfigured
+      const voterDigits = parseInt((voter.level || '').replace(/[^0-9]/g, ''), 10) || 0;
+
+      if (!deptBreakdown[rawDept]) {
+        deptBreakdown[rawDept] = {
+          department: rawDept,
+          maxLevel: maxLvl,
+          graduatingCount: 0,
+          advancingCount: 0,
+          levels: {},
+        };
       }
 
-      // 2. Increment level for remaining active students with numeric levels (e.g. 100 -> 200, 200 Level -> 300 Level)
+      deptBreakdown[rawDept].levels[voter.level] = (deptBreakdown[rawDept].levels[voter.level] || 0) + 1;
+
+      if (voterDigits >= maxLvl) {
+        deptBreakdown[rawDept].graduatingCount++;
+        totalGraduating++;
+      } else {
+        deptBreakdown[rawDept].advancingCount++;
+        totalAdvancing++;
+      }
+    }
+
+    return res.status(200).json({
+      totalActive: activeVoters.length,
+      totalGraduating,
+      totalAdvancing,
+      departments: Object.values(deptBreakdown).sort((a, b) => a.department.localeCompare(b.department)),
+    });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+// ── POST /api/admin/academic/advance-session ─────────────────────────
+// Complete the current academic session:
+// 1. Immutable snapshot of active voters to voter_academic_history
+// 2. Department-aware graduation: students matching or exceeding department max_level -> alumni
+// 3. Advance numeric level by +100 for remaining active students
+router.post('/academic/advance-session', async (req, res) => {
+  try {
+    const { sessionName } = req.body;
+    const currentYear = new Date().getFullYear();
+    const resolvedSessionName = sessionName?.trim() || `${currentYear - 1}/${currentYear} Academic Session`;
+
+    // Execute atomic transaction
+    const result = await prisma.$transaction(async (tx) => {
+      // 1. Audit trail snapshot of active voters before modifying
       await tx.$executeRaw`
+        INSERT INTO voter_academic_history (id, matric_no, academic_session, level, status, transitioned_at)
+        SELECT gen_random_uuid(), matric_no, ${resolvedSessionName}, level, status, NOW()
+        FROM eligible_voters
+        WHERE status = 'active';
+      `;
+
+      // 2. Department-aware graduation for configured departments
+      const graduatedConfigured = await tx.$executeRaw`
+        UPDATE eligible_voters v
+        SET status = 'alumni', level = 'alumni'
+        FROM department_configs d
+        WHERE LOWER(TRIM(v.department)) = LOWER(TRIM(d.department))
+          AND v.status = 'active'
+          AND CAST(NULLIF(regexp_replace(v.level, '[^0-9]', '', 'g'), '') AS INTEGER) >= d.max_level;
+      `;
+
+      // 3. Fallback graduation for unconfigured departments (default 400L)
+      const graduatedUnconfigured = await tx.$executeRaw`
+        UPDATE eligible_voters v
+        SET status = 'alumni', level = 'alumni'
+        WHERE v.status = 'active'
+          AND NOT EXISTS (
+            SELECT 1 FROM department_configs d 
+            WHERE LOWER(TRIM(v.department)) = LOWER(TRIM(d.department))
+          )
+          AND CAST(NULLIF(regexp_replace(v.level, '[^0-9]', '', 'g'), '') AS INTEGER) >= 400;
+      `;
+
+      // 4. Advance level for remaining active students by +100
+      const advanced = await tx.$executeRaw`
         UPDATE eligible_voters
         SET level = regexp_replace(level, '[0-9]+', CAST(CAST(substring(level from '[0-9]+') AS INTEGER) + 100 AS VARCHAR))
         WHERE status = 'active' AND level ~ '[0-9]+';
       `;
+
+      return {
+        totalGraduated: graduatedConfigured + graduatedUnconfigured,
+        totalAdvanced: advanced,
+        session: resolvedSessionName,
+      };
     });
 
-    // Invalidate stats cache
-    clearCache('stats');
+    // Invalidate caches
+    clearCache('stats', 'departments');
 
-    return res.status(200).json({ message: 'Academic session completed successfully. Student levels advanced.' });
+    return res.status(200).json({
+      message: `Academic session '${result.session}' completed successfully. ${result.totalGraduated} students graduated to Alumni, and ${result.totalAdvanced} active students advanced.`,
+      result,
+    });
   } catch (err) {
     console.error('[Advance Session] Error:', err);
     return res.status(500).json({ message: err.message || 'Failed to complete session.' });

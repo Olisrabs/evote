@@ -87,7 +87,9 @@ const PastElectionResults = ({ user, election, onNavigate }) => {
       } : null,
       userVote: userVotedCandidate ? {
         name: userVotedCandidate.fullName,
-        photo: userVotedCandidate.photoUrl || '/images.jpg'
+        photo: userVotedCandidate.photoUrl || '/images.jpg',
+        voterLevel: userVoteObj?.voterLevel,
+        votedAt: userVoteObj?.votedAt,
       } : null
     };
   });
@@ -238,14 +240,22 @@ const PastElectionResults = ({ user, election, onNavigate }) => {
                           </div>
                           <div>
                             <h4 className="font-headline-sm text-[16px] text-on-surface font-bold">{result.userVote.name}</h4>
-                            {userVotedForWinner ? (
-                              <span className="inline-flex items-center gap-1 mt-1 bg-primary-container text-on-primary-container px-2 py-0.5 rounded text-[10px] font-bold tracking-wide">
-                                <span className="material-symbols-outlined text-[12px]">check</span>
-                                MATCHES WINNER
-                              </span>
-                            ) : (
-                              <span className="text-on-surface-variant font-label-sm mt-1 block">Different Selection</span>
-                            )}
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                              {userVotedForWinner ? (
+                                <span className="inline-flex items-center gap-1 bg-primary-container text-on-primary-container px-2 py-0.5 rounded text-[10px] font-bold tracking-wide">
+                                  <span className="material-symbols-outlined text-[12px]">check</span>
+                                  MATCHES WINNER
+                                </span>
+                              ) : (
+                                <span className="text-on-surface-variant text-[11px] font-medium">Different Selection</span>
+                              )}
+                              {result.userVote.voterLevel && (
+                                <span className="inline-flex items-center gap-1 bg-surface-container px-2 py-0.5 rounded text-[10px] font-semibold text-outline border border-outline/15">
+                                  <span className="material-symbols-outlined text-[12px]">school</span>
+                                  Voted at: {result.userVote.voterLevel}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
                       ) : (

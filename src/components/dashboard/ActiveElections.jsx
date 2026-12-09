@@ -114,6 +114,26 @@ const ActiveElections = ({ user, onNavigate, onSelectElection }) => {
 
         <div className="grid grid-cols-1 gap-gutter">
           <div className="space-y-lg">
+            {/* Alumni Notice Banner */}
+            {user?.status === 'alumni' && (
+              <div className="p-4 rounded-2xl bg-purple-500/10 border border-purple-500/20 text-purple-900 dark:text-purple-100 flex items-start gap-3">
+                <span className="material-symbols-outlined text-purple-600 dark:text-purple-400 text-2xl mt-0.5">school</span>
+                <div>
+                  <h4 className="text-sm font-bold">Alumni Account — Read-Only Mode</h4>
+                  <p className="text-xs text-on-surface-variant mt-0.5 leading-relaxed">
+                    You have successfully graduated. As an alumnus, you are not eligible to vote in active student elections. You can review your historical participation and verified digital voting receipts in <strong>Past Elections</strong>.
+                  </p>
+                  <button
+                    onClick={() => onNavigate('past-elections')}
+                    className="mt-2 text-xs font-bold text-primary hover:underline flex items-center gap-1"
+                  >
+                    <span>View Past Elections & Receipts</span>
+                    <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Positions & Candidates */}
             <section className="mb-lg">
               {loading ? (
@@ -216,7 +236,7 @@ const ActiveElections = ({ user, onNavigate, onSelectElection }) => {
                 </span>
                 <div>
                   <p className="font-label-md text-label-md text-on-secondary-container font-bold">Identity Confirmed</p>
-                  <p className="font-label-sm text-label-sm text-on-secondary-container opacity-80">Authenticated via Biometric ID</p>
+                  <p className="font-label-sm text-label-sm text-on-secondary-container opacity-80">Authenticated via School Portal</p>
                 </div>
               </div>
             </div>

@@ -78,6 +78,7 @@ model Vote {
   candidateId   String   @map("candidate_id")
   voterMatricNo String   @map("voter_matric_no")
   position      String
+  voterLevel    String   @default("100") @map("voter_level")
   votedAt       DateTime @default(now()) @map("voted_at")
   election      Election      @relation(fields: [electionId], references: [id])
   candidate     Candidate     @relation(fields: [candidateId], references: [id])
@@ -96,4 +97,27 @@ model Admin {
   createdAt DateTime @default(now()) @map("created_at")
 
   @@map("voting_admins")
+}
+
+model DepartmentConfig {
+  id            String   @id @default(uuid())
+  department    String   @unique
+  faculty       String?
+  durationYears Int      @default(4) @map("duration_years")
+  maxLevel      Int      @default(400) @map("max_level")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("department_configs")
+}
+
+model VoterAcademicHistory {
+  id              String   @id @default(uuid())
+  matricNo        String   @map("matric_no")
+  academicSession String   @map("academic_session")
+  level           String
+  status          String
+  transitionedAt  DateTime @default(now()) @map("transitioned_at")
+
+  @@map("voter_academic_history")
 }

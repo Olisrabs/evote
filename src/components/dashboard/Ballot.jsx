@@ -1,9 +1,15 @@
 import { useState, useEffect } from 'react';
 import DashboardLayout from './DashboardLayout';
+import { useHydratedElection } from '../../hooks/useHydratedElection';
 
-const Ballot = ({ user, election, selections, onNavigate, onSelectCandidate, onSelectCandidateProfile }) => {
+const Ballot = ({ user, election, selections, onNavigate, onSelectElection, onSelectCandidate, onSelectCandidateProfile }) => {
   const [currentPositionIndex, setCurrentPositionIndex] = useState(0);
   const [now, setNow] = useState(new Date());
+  const { activeElection, loadingElection } = useHydratedElection(election, onSelectElection, onNavigate);
+
+  useEffect(() => {
+    setCurrentPositionIndex(0);
+  }, [election?.id]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -14,8 +20,8 @@ const Ballot = ({ user, election, selections, onNavigate, onSelectCandidate, onS
 
   // Group candidates from the election by position
   const positionsMap = {};
-  if (election && Array.isArray(election.candidates)) {
-    election.candidates.forEach(c => {
+  if (activeElection && Array.isArray(activeElection.candidates)) {
+    activeElection.candidates.forEach(c => {
       const normalizedPosition = c.position
         ? c.position.trim().replace(/\s+/g, ' ').toLowerCase().split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
         : '';
@@ -29,7 +35,9 @@ const Ballot = ({ user, election, selections, onNavigate, onSelectCandidate, onS
       }
       positionsMap[normalizedPosition].candidates.push({
         id: c.id,
+        electionId: activeElection.id,
         name: c.fullName,
+        position: normalizedPosition,
         party: c.studentId, // We can use student ID / matric no
         description: c.manifestoSummary || (c.manifesto ? c.manifesto.substring(0, 150) : '') || 'No manifesto summary provided.',
         manifesto: c.manifesto || 'No manifesto details provided.',
@@ -39,7 +47,18 @@ const Ballot = ({ user, election, selections, onNavigate, onSelectCandidate, onS
   }
   const positions = Object.values(positionsMap);
 
-  if (!election || positions.length === 0) {
+  if (loadingElection) {
+    return (
+      <DashboardLayout user={user} onNavigate={onNavigate} activeTab="active-elections">
+        <div className="w-full max-w-[640px] mx-auto text-center py-12 bg-white border border-outline-variant rounded-2xl p-6 shadow-sm">
+          <div className="animate-spin h-8 w-8 border-4 border-primary border-t-transparent rounded-full mx-auto mb-3" />
+          <p className="font-body-md text-on-surface-variant">Loading ballot...</p>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
+  if (!activeElection || positions.length === 0) {
     return (
       <DashboardLayout user={user} onNavigate={onNavigate} activeTab="active-elections">
         <div className="w-full max-w-[640px] mx-auto text-center py-12 bg-white border border-outline-variant rounded-2xl p-6 shadow-sm">
@@ -57,9 +76,10 @@ const Ballot = ({ user, election, selections, onNavigate, onSelectCandidate, onS
     );
   }
 
-  const currentPosition = positions[currentPositionIndex];
+  const safePositionIndex = currentPositionIndex < positions.length ? currentPositionIndex : 0;
+  const currentPosition = positions[safePositionIndex];
   const candidates = currentPosition.candidates;
-  const selectedCandidate = selections[currentPosition.id] ? selections[currentPosition.id].id : null;
+  const selectedCandidate = selections?.[currentPosition.id]?.id ?? null;
 
   const handleSelectCandidateLocal = (e, candidate) => {
     e.stopPropagation();
@@ -79,23 +99,24 @@ const Ballot = ({ user, election, selections, onNavigate, onSelectCandidate, onS
   };
 
   const handleNext = () => {
-    if (currentPositionIndex < positions.length - 1) {
-      setCurrentPositionIndex(prev => prev + 1);
+    if (safePositionIndex < positions.length - 1) {
+      setCurrentPositionIndex(safePositionIndex + 1);
     } else {
       onNavigate('vote-review');
     }
   };
 
   const handlePrevious = () => {
-    if (currentPositionIndex > 0) {
-      setCurrentPositionIndex(prev => prev - 1);
+    if (safePositionIndex > 0) {
+      setCurrentPositionIndex(safePositionIndex - 1);
     } else {
       onNavigate('active-elections');
     }
   };
 
   const getClosesIn = () => {
-    const diffMs = new Date(election.endsAt) - now;
+    if (!activeElection?.endsAt) return 'Open';
+    const diffMs = new Date(activeElection.endsAt) - now;
     if (diffMs <= 0) return 'Closed';
     
     // 1 hour or less
@@ -131,7 +152,7 @@ const Ballot = ({ user, election, selections, onNavigate, onSelectCandidate, onS
         </div>
 
         <div className="text-center mb-xl mt-4">
-          <h2 className="font-headline-lg text-headline-lg text-on-surface mb-xs font-bold">{election.title}</h2>
+          <h2 className="font-headline-lg text-headline-lg text-on-surface mb-xs font-bold">{activeElection.title}</h2>
           <h3 className="font-headline-md text-primary font-bold">{currentPosition.title}</h3>
           <p className="font-body-md text-body-md text-on-surface-variant mt-1">{currentPosition.description}</p>
         </div>
@@ -173,7 +194,11 @@ const Ballot = ({ user, election, selections, onNavigate, onSelectCandidate, onS
                   <img 
                     className="w-full h-full object-cover" 
                     alt={candidate.name}
-                    src={candidate.photo} 
+                    src={candidate.photo}
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = '/images.jpg';
+                    }}
                   />
                 </div>
                 
@@ -203,7 +228,7 @@ const Ballot = ({ user, election, selections, onNavigate, onSelectCandidate, onS
             className="flex items-center space-x-xs font-label-md text-label-md text-on-surface-variant hover:text-primary transition-colors py-2 px-4 rounded-lg active:scale-95"
           >
             <span className="material-symbols-outlined">chevron_left</span>
-            <span className="font-semibold">{currentPositionIndex === 0 ? 'Back' : 'Previous'}</span>
+            <span className="font-semibold">{safePositionIndex === 0 ? 'Back' : 'Previous'}</span>
           </button>
           <button 
             onClick={handleNext}
@@ -211,8 +236,8 @@ const Ballot = ({ user, election, selections, onNavigate, onSelectCandidate, onS
             className="flex items-center space-x-xs font-label-md text-label-md bg-primary text-on-primary py-2 px-6 rounded-lg shadow-sm hover:brightness-110 transition-all active:scale-95 disabled:opacity-50 disabled:grayscale disabled:cursor-not-allowed font-semibold"
             id="next-button"
           >
-            <span>{currentPositionIndex < positions.length - 1 ? 'Next Position' : 'Submit Ballot'}</span>
-            {currentPositionIndex < positions.length - 1 ? (
+            <span>{safePositionIndex < positions.length - 1 ? 'Next Position' : 'Submit Ballot'}</span>
+            {safePositionIndex < positions.length - 1 ? (
               <span className="material-symbols-outlined">chevron_right</span>
             ) : (
               <span className="material-symbols-outlined" style={{ fontVariationSettings: '"FILL" 1' }}>check_circle</span>

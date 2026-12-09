@@ -54,6 +54,12 @@ const PastElections = ({ user, onNavigate, onSelectElection }) => {
           <div className="text-center md:text-left">
             <h1 className="font-headline-lg text-headline-lg text-on-surface font-bold">Past Elections</h1>
             <p className="font-body-md text-body-md text-on-surface-variant mt-xs">Review your historical participation and verified digital receipts.</p>
+            {user?.status === 'alumni' && (
+              <div className="mt-3 inline-flex items-center gap-2 bg-purple-500/10 border border-purple-500/20 text-purple-800 dark:text-purple-200 px-3 py-1.5 rounded-xl text-xs font-semibold">
+                <span className="material-symbols-outlined text-[16px] text-purple-600 dark:text-purple-400">school</span>
+                <span>Alumni Historical Archive — Permanent Access to All Your Past Ballots & Verification Hashes</span>
+              </div>
+            )}
           </div>
 
           {/* Search and Filter Bar */}

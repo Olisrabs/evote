@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import DashboardLayout from './DashboardLayout';
+import { useHydratedElection } from '../../hooks/useHydratedElection';
 
-const VoteReview = ({ user, election, selections, onNavigate, onSubmitBallot }) => {
+const VoteReview = ({ user, election, selections, onNavigate, onSelectElection, onSubmitBallot }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const { activeElection } = useHydratedElection(election, onSelectElection, onNavigate);
 
   const normalizePositionName = (pos) => {
     return pos
@@ -12,11 +14,11 @@ const VoteReview = ({ user, election, selections, onNavigate, onSubmitBallot }) 
   };
 
   const handleSubmit = async () => {
-    if (!election) return;
+    if (!activeElection) return;
     setIsSubmitting(true);
     setError('');
     try {
-      const validPositions = new Set(election?.candidates?.map(c => normalizePositionName(c.position)) || []);
+      const validPositions = new Set(activeElection?.candidates?.map(c => normalizePositionName(c.position)) || []);
       const votesPayload = Object.entries(selections || {})
         .filter(([position, candidate]) => validPositions.has(normalizePositionName(position)) && candidate !== null && candidate !== undefined)
         .map(([position, candidate]) => ({
@@ -24,7 +26,7 @@ const VoteReview = ({ user, election, selections, onNavigate, onSubmitBallot }) 
           candidateId: typeof candidate === 'object' ? candidate.id : candidate
         }));
 
-      const r = await fetch(`/api/elections/${election.id}/vote`, {
+      const r = await fetch(`/api/elections/${activeElection.id}/vote`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ votes: votesPayload }),
@@ -44,7 +46,7 @@ const VoteReview = ({ user, election, selections, onNavigate, onSubmitBallot }) 
     }
   };
 
-  const validPositions = new Set(election?.candidates?.map(c => normalizePositionName(c.position)) || []);
+  const validPositions = new Set(activeElection?.candidates?.map(c => normalizePositionName(c.position)) || []);
   const selectedCandidatesList = Object.entries(selections || {})
     .filter(([position, candidate]) => validPositions.has(normalizePositionName(position)) && candidate !== null && candidate !== undefined)
     .map(([position, candidate]) => ({
@@ -91,7 +93,7 @@ const VoteReview = ({ user, election, selections, onNavigate, onSubmitBallot }) 
           <div className="w-full max-w-2xl">
             <header className="mb-md text-center mt-6">
               <h2 className="font-headline-lg text-headline-lg text-on-background mb-base font-bold">Review Your Official Ballot</h2>
-              <p className="font-body-md text-body-md text-on-surface-variant">{election?.title || 'SUG General Election'}</p>
+              <p className="font-body-md text-body-md text-on-surface-variant">{activeElection?.title || 'SUG General Election'}</p>
             </header>
 
             {/* Summary Section with Trust Background */}

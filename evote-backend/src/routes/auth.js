@@ -31,8 +31,8 @@ router.post('/request-otp', async (req, res) => {
     return res.status(401).json({ message: 'Email does not match our records.' });
   }
 
-  // Check if student account is active
-  if (student.status !== 'active') {
+  // Check if student account is active or alumni (alumni have read-only access to past elections)
+  if (student.status !== 'active' && student.status !== 'alumni') {
     return res.status(403).json({ message: 'Your student account is not active.' });
   }
 
@@ -110,6 +110,7 @@ router.post('/verify-otp', async (req, res) => {
     faculty: student.faculty,
     department: student.department,
     level: student.level,
+    status: student.status,
   };
 
   // Update activeSessionId in database to prevent multiple concurrent logins
@@ -198,7 +199,7 @@ router.get('/me', async (req, res) => {
         where: { matricNo: req.session.student.matricNo },
         select: { activeSessionId: true, status: true },
       });
-      if (!student || student.status !== 'active' || student.activeSessionId !== req.sessionID) {
+      if (!student || (student.status !== 'active' && student.status !== 'alumni') || student.activeSessionId !== req.sessionID) {
         req.session.destroy();
         res.clearCookie('connect.sid');
         return res.status(401).json({ message: 'Session expired or logged in from another device.' });

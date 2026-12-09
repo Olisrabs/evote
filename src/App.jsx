@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Component } from 'react';
 import Header from './components/Header';
 import Hero from './components/Hero';
 import HowItWorks from './components/HowItWorks';
@@ -21,17 +21,128 @@ import NotFound from './components/dashboard/NotFound';
 import CommissionerDashboard from './components/commissioner/CommissionerDashboard';
 import CommissionerLogin from './components/commissioner/CommissionerLogin';
 
+const safeGetStorage = (key, fallback = null) => {
+  try {
+    return localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const safeParseStorage = (key, fallback = null) => {
+  try {
+    const saved = localStorage.getItem(key);
+    if (!saved) return fallback;
+    const parsed = JSON.parse(saved);
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const safeSetStorage = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch (err) {
+    console.warn(`Failed to save "${key}" to localStorage:`, err);
+  }
+};
+
+const safeRemoveStorage = (key) => {
+  try {
+    localStorage.removeItem(key);
+  } catch (err) {
+    console.warn(`Failed to remove "${key}" from localStorage:`, err);
+  }
+};
+
+// Strip large base64 candidate photos before persisting to localStorage (~5MB quota limit)
+const sanitizeElectionForStorage = (election) => {
+  if (!election || typeof election !== 'object') return null;
+  const { candidates, ...meta } = election;
+  return meta;
+};
+
+const sanitizeCandidateForStorage = (candidate) => {
+  if (!candidate || typeof candidate !== 'object') return null;
+  const copy = { ...candidate };
+  if (typeof copy.photo === 'string' && (copy.photo.startsWith('data:') || copy.photo.length > 2048)) {
+    delete copy.photo;
+  }
+  if (typeof copy.photoUrl === 'string' && (copy.photoUrl.startsWith('data:') || copy.photoUrl.length > 2048)) {
+    delete copy.photoUrl;
+  }
+  return copy;
+};
+
+const sanitizeSelectionsForStorage = (selections) => {
+  if (!selections || typeof selections !== 'object') return {};
+  const clean = {};
+  for (const [position, cand] of Object.entries(selections)) {
+    if (cand && typeof cand === 'object') {
+      clean[position] = {
+        id: cand.id,
+        name: cand.name || cand.fullName || 'Unknown Candidate',
+        party: cand.party || cand.studentId || 'N/A',
+        position: cand.position || position,
+      };
+    } else if (cand !== undefined) {
+      clean[position] = cand;
+    }
+  }
+  return clean;
+};
+
+class AppErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error, info) {
+    console.error('Application render error:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-background text-on-background flex flex-col items-center justify-center p-6 text-center">
+          <span className="material-symbols-outlined text-[64px] text-error mb-4">error</span>
+          <h1 className="text-headline-md font-bold mb-2">Something went wrong</h1>
+          <p className="text-body-md text-on-surface-variant mb-6 max-w-md">
+            An unexpected display error occurred. Click below to return to the dashboard.
+          </p>
+          <button
+            onClick={() => {
+              this.setState({ hasError: false });
+              this.props.onRecover?.();
+            }}
+            className="px-6 py-2.5 bg-primary text-on-primary rounded-xl font-semibold hover:opacity-90 transition-opacity"
+          >
+            Return to Dashboard
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function App() {
   const getInitialPage = () => {
     if (window.location.pathname === '/commissioner') {
-      return localStorage.getItem('admin') ? 'commissioner' : 'commissioner-login';
+      return safeGetStorage('admin') ? 'commissioner' : 'commissioner-login';
     }
-    return localStorage.getItem('currentPage') || 'landing';
+    return safeGetStorage('currentPage') || 'landing';
   };
 
   const [currentPage, setCurrentPage] = useState(getInitialPage);
   const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem('user');
+    const saved = safeGetStorage('user');
     if (!saved) return null;
     try {
       return JSON.parse(saved);
@@ -39,55 +150,47 @@ function App() {
       return saved;
     }
   });
-  const [adminUser, setAdminUser] = useState(() => localStorage.getItem('admin') || null);
-  const [selectedElection, setSelectedElection] = useState(() => {
-    const saved = localStorage.getItem('selectedElection');
-    if (!saved) return null;
-    try { return JSON.parse(saved); } catch { return null; }
-  });
-  const [selectedCandidateProfile, setSelectedCandidateProfile] = useState(() => {
-    const saved = localStorage.getItem('selectedCandidateProfile');
-    if (!saved) return null;
-    try { return JSON.parse(saved); } catch { return null; }
-  });
-  const [previousPage, setPreviousPage] = useState(() => {
-    return localStorage.getItem('previousPage') || null;
-  });
+  const [adminUser, setAdminUser] = useState(() => safeGetStorage('admin') || null);
+  const [selectedElection, setSelectedElection] = useState(() => safeParseStorage('selectedElection', null));
+  const [selectedCandidateProfile, setSelectedCandidateProfile] = useState(() => safeParseStorage('selectedCandidateProfile', null));
+  const [previousPage, setPreviousPage] = useState(() => safeGetStorage('previousPage', null));
   const [selections, setSelections] = useState(() => {
-    const saved = localStorage.getItem('selections');
-    return saved ? JSON.parse(saved) : {};
+    const parsed = safeParseStorage('selections', {});
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
   });
 
   useEffect(() => { 
     if (currentPage !== 'commissioner' && currentPage !== 'commissioner-login') {
-      localStorage.setItem('currentPage', currentPage); 
+      safeSetStorage('currentPage', currentPage); 
     }
   }, [currentPage]);
 
   useEffect(() => { 
     if (user) {
-      localStorage.setItem('user', typeof user === 'object' ? JSON.stringify(user) : user); 
+      safeSetStorage('user', typeof user === 'object' ? JSON.stringify(user) : user); 
     } else {
-      localStorage.removeItem('user');
+      safeRemoveStorage('user');
     }
   }, [user]);
 
   useEffect(() => { 
-    if (adminUser) localStorage.setItem('admin', adminUser); 
-    else localStorage.removeItem('admin');
+    if (adminUser) safeSetStorage('admin', adminUser); 
+    else safeRemoveStorage('admin');
   }, [adminUser]);
 
   useEffect(() => {
-    if (selectedElection) localStorage.setItem('selectedElection', JSON.stringify(selectedElection));
-    else localStorage.removeItem('selectedElection');
+    if (selectedElection) safeSetStorage('selectedElection', JSON.stringify(sanitizeElectionForStorage(selectedElection)));
+    else safeRemoveStorage('selectedElection');
   }, [selectedElection]);
 
   useEffect(() => {
-    if (selectedCandidateProfile) localStorage.setItem('selectedCandidateProfile', JSON.stringify(selectedCandidateProfile));
-    else localStorage.removeItem('selectedCandidateProfile');
+    if (selectedCandidateProfile) safeSetStorage('selectedCandidateProfile', JSON.stringify(sanitizeCandidateForStorage(selectedCandidateProfile)));
+    else safeRemoveStorage('selectedCandidateProfile');
   }, [selectedCandidateProfile]);
 
-  useEffect(() => { localStorage.setItem('selections', JSON.stringify(selections)); }, [selections]);
+  useEffect(() => {
+    safeSetStorage('selections', JSON.stringify(sanitizeSelectionsForStorage(selections)));
+  }, [selections]);
 
   // Inactivity timeout: 20 minutes (20 * 60 * 1000 ms)
   useEffect(() => {
@@ -133,13 +236,13 @@ function App() {
         const r = await fetch('/api/auth/me', { credentials: 'include' });
         if (r.status === 401) {
           if (adminUser) {
-            localStorage.removeItem('admin');
+            safeRemoveStorage('admin');
             setAdminUser(null);
             setCurrentPage('commissioner-login');
             window.history.pushState({}, '', '/commissioner');
           }
           if (user) {
-            localStorage.removeItem('user');
+            safeRemoveStorage('user');
             setUser(null);
             setCurrentPage('landing');
             window.history.pushState({}, '', '/');
@@ -184,7 +287,7 @@ function App() {
     
     if (currentPage !== targetPage) {
       setPreviousPage(currentPage);
-      localStorage.setItem('previousPage', currentPage);
+      safeSetStorage('previousPage', currentPage);
     }
     setCurrentPage(targetPage);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -195,14 +298,17 @@ function App() {
       // Set both state and localStorage synchronously before navigating.
       // Do NOT call handleNavigate here — it reads the stale adminUser closure
       // value (still null) and would route to commissioner-login instead.
-      localStorage.setItem('admin', username);
+      safeSetStorage('admin', username);
       setAdminUser(username);
       window.history.pushState({}, '', '/commissioner');
       setCurrentPage('commissioner');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
-      localStorage.setItem('user', typeof username === 'object' ? JSON.stringify(username) : username);
+      safeSetStorage('user', typeof username === 'object' ? JSON.stringify(username) : username);
       setUser(username);
+      setSelectedElection(null);
+      setSelectedCandidateProfile(null);
+      setSelections({});
       window.history.pushState({}, '', '/');
       setCurrentPage('dashboard');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -210,12 +316,13 @@ function App() {
   };
 
   const handleLogout = async () => {
-    localStorage.removeItem('admin');
-    localStorage.removeItem('user');
-    localStorage.removeItem('currentPage');
-    localStorage.removeItem('selectedElection');
-    localStorage.removeItem('selectedCandidateProfile');
-    localStorage.removeItem('selections');
+    safeRemoveStorage('admin');
+    safeRemoveStorage('user');
+    safeRemoveStorage('currentPage');
+    safeRemoveStorage('previousPage');
+    safeRemoveStorage('selectedElection');
+    safeRemoveStorage('selectedCandidateProfile');
+    safeRemoveStorage('selections');
 
     try {
       await fetch('/api/auth/admin-logout', {
@@ -243,139 +350,151 @@ function App() {
     setSelections({});
   };
 
-  if (currentPage === 'signin') {
-    return <SignIn onNavigate={handleNavigate} onLoginSuccess={handleLoginSuccess} />;
-  }
+  const renderPage = () => {
+    if (currentPage === 'signin') {
+      return <SignIn onNavigate={handleNavigate} onLoginSuccess={handleLoginSuccess} />;
+    }
 
-  if (currentPage === 'dashboard') {
-    return (
-      <Dashboard 
-        user={user} 
-        onNavigate={handleNavigate} 
-        onLogout={handleLogout} 
-        onSelectElection={setSelectedElection}
-      />
-    );
-  }
+    if (currentPage === 'dashboard') {
+      return (
+        <Dashboard 
+          user={user} 
+          onNavigate={handleNavigate} 
+          onLogout={handleLogout} 
+          onSelectElection={setSelectedElection}
+        />
+      );
+    }
 
-  if (currentPage === 'candidate') {
-    return (
-      <CandidateProfile 
-        user={user} 
-        onNavigate={handleNavigate} 
-        candidate={selectedCandidateProfile}
-        previousPage={previousPage}
-      />
-    );
-  }
+    if (currentPage === 'candidate') {
+      return (
+        <CandidateProfile 
+          user={user} 
+          onNavigate={handleNavigate} 
+          candidate={selectedCandidateProfile}
+          election={selectedElection}
+          previousPage={previousPage}
+        />
+      );
+    }
 
-  if (currentPage === 'candidates-list') {
-    return (
-      <CandidatesList 
-        user={user} 
-        onNavigate={handleNavigate} 
-        election={selectedElection} 
-        onSelectCandidateProfile={setSelectedCandidateProfile}
-      />
-    );
-  }
+    if (currentPage === 'candidates-list') {
+      return (
+        <CandidatesList 
+          user={user} 
+          onNavigate={handleNavigate} 
+          election={selectedElection}
+          onSelectElection={setSelectedElection}
+          onSelectCandidateProfile={setSelectedCandidateProfile}
+        />
+      );
+    }
 
-  if (currentPage === 'active-elections') {
-    return <ActiveElections user={user} onNavigate={handleNavigate} onSelectElection={setSelectedElection} />;
-  }
+    if (currentPage === 'active-elections') {
+      return <ActiveElections user={user} onNavigate={handleNavigate} onSelectElection={setSelectedElection} />;
+    }
 
-  if (currentPage === 'ballot') {
-    return (
-      <Ballot 
-        user={user} 
-        election={selectedElection}
-        selections={selections}
-        onNavigate={handleNavigate} 
-        onSelectCandidate={handleSelectCandidate} 
-        onSelectCandidateProfile={setSelectedCandidateProfile}
-      />
-    );
-  }
+    if (currentPage === 'ballot') {
+      return (
+        <Ballot 
+          user={user} 
+          election={selectedElection}
+          selections={selections}
+          onNavigate={handleNavigate} 
+          onSelectElection={setSelectedElection}
+          onSelectCandidate={handleSelectCandidate} 
+          onSelectCandidateProfile={setSelectedCandidateProfile}
+        />
+      );
+    }
 
-  if (currentPage === 'vote-review') {
-    return (
-      <VoteReview 
-        user={user} 
-        election={selectedElection}
-        selections={selections} 
-        onNavigate={handleNavigate} 
-        onSubmitBallot={() => handleNavigate('vote-submitted')} 
-      />
-    );
-  }
+    if (currentPage === 'vote-review') {
+      return (
+        <VoteReview 
+          user={user} 
+          election={selectedElection}
+          selections={selections} 
+          onNavigate={handleNavigate}
+          onSelectElection={setSelectedElection}
+          onSubmitBallot={() => handleNavigate('vote-submitted')} 
+        />
+      );
+    }
 
-  if (currentPage === 'vote-submitted') {
-    return (
-      <VoteSubmitted 
-        user={user} 
-        selections={selections} 
-        onNavigate={handleNavigate} 
-        onResetBallot={handleResetBallot} 
-      />
-    );
-  }
+    if (currentPage === 'vote-submitted') {
+      return (
+        <VoteSubmitted 
+          user={user} 
+          selections={selections} 
+          onNavigate={handleNavigate} 
+          onResetBallot={handleResetBallot} 
+        />
+      );
+    }
 
-  if (currentPage === 'past-elections') {
-    return <PastElections user={user} onNavigate={handleNavigate} onSelectElection={setSelectedElection} />;
-  }
+    if (currentPage === 'past-elections') {
+      return <PastElections user={user} onNavigate={handleNavigate} onSelectElection={setSelectedElection} />;
+    }
 
-  if (currentPage === 'past-election-results') {
-    return <PastElectionResults user={user} onNavigate={handleNavigate} election={selectedElection} />;
-  }
+    if (currentPage === 'past-election-results') {
+      return <PastElectionResults user={user} onNavigate={handleNavigate} election={selectedElection} />;
+    }
 
-  if (currentPage === 'help-center') {
-    return <HelpCenter user={user} onNavigate={handleNavigate} />;
-  }
+    if (currentPage === 'help-center') {
+      return <HelpCenter user={user} onNavigate={handleNavigate} />;
+    }
 
-  if (currentPage === 'live-results') {
-    return <LiveResults user={user} onNavigate={handleNavigate} />;
-  }
+    if (currentPage === 'live-results') {
+      return <LiveResults user={user} onNavigate={handleNavigate} />;
+    }
 
-  if (currentPage === 'landing') {
-    return (
-      <div className="bg-background text-on-background selection:bg-primary-fixed-dim selection:text-on-primary-fixed min-h-screen flex flex-col">
-        <Header onNavigate={handleNavigate} user={user} />
-        
-        {user && (
-          <div className="bg-secondary-container text-on-secondary-container py-2 text-center text-label-sm font-semibold flex items-center justify-center gap-2">
-            <span className="material-symbols-outlined text-sm">check_circle</span>
-            Secure Session Active: Signed in as {user?.fullName || user}
-            <button 
-              onClick={handleLogout}
-              className="underline ml-4 hover:opacity-80 transition-opacity"
-            >
-              Sign Out
-            </button>
-          </div>
-        )}
+    if (currentPage === 'landing') {
+      return (
+        <div className="bg-background text-on-background selection:bg-primary-fixed-dim selection:text-on-primary-fixed min-h-screen flex flex-col">
+          <Header onNavigate={handleNavigate} user={user} />
+          
+          {user && (
+            <div className="bg-secondary-container text-on-secondary-container py-2 text-center text-label-sm font-semibold flex items-center justify-center gap-2">
+              <span className="material-symbols-outlined text-sm">check_circle</span>
+              Secure Session Active: Signed in as {user?.fullName || user}
+              <button 
+                onClick={handleLogout}
+                className="underline ml-4 hover:opacity-80 transition-opacity"
+              >
+                Sign Out
+              </button>
+            </div>
+          )}
 
-        <main className="flex-grow pb-16 md:pb-0">
-          <Hero onNavigate={handleNavigate} />
-          <HowItWorks />
-          <SecurityFeatures />
-          <CTASection onNavigate={handleNavigate} />
-        </main>
-        
-        <Footer />
-      </div>
-    );
-  }
+          <main className="flex-grow pb-16 md:pb-0">
+            <Hero onNavigate={handleNavigate} />
+            <HowItWorks />
+            <SecurityFeatures />
+            <CTASection onNavigate={handleNavigate} />
+          </main>
+          
+          <Footer />
+        </div>
+      );
+    }
 
-  if (currentPage === 'commissioner-login') {
-    return <CommissionerLogin onNavigate={handleNavigate} onLoginSuccess={handleLoginSuccess} />;
-  }
+    if (currentPage === 'commissioner-login') {
+      return <CommissionerLogin onNavigate={handleNavigate} onLoginSuccess={handleLoginSuccess} />;
+    }
 
-  if (currentPage === 'commissioner') {
-    return <CommissionerDashboard onNavigate={handleNavigate} />;
-  }
+    if (currentPage === 'commissioner') {
+      return <CommissionerDashboard onNavigate={handleNavigate} />;
+    }
 
-  // Catch-all 404 handler
-  return <NotFound onNavigate={handleNavigate} />;
+    // Catch-all 404 handler
+    return <NotFound onNavigate={handleNavigate} />;
+  };
+
+  return (
+    <AppErrorBoundary onRecover={() => handleNavigate(user ? 'dashboard' : 'landing')}>
+      {renderPage()}
+    </AppErrorBoundary>
+  );
 }
 
 export default App;

@@ -12,8 +12,13 @@ router.use(requireAuth);
 // Returns all active elections the student is eligible to vote in.
 // Any 'active' election whose endsAt has passed is automatically closed first.
 router.get('/', async (req, res) => {
-  const { matricNo, faculty, department, level } = req.session.student;
+  const { matricNo, faculty, department, level, status } = req.session.student;
   const now = new Date();
+
+  // Alumni accounts cannot participate in active elections
+  if (status === 'alumni') {
+    return res.status(200).json({ elections: [], isAlumni: true, message: 'Alumni accounts have read-only access to historical past elections.' });
+  }
 
   // Auto-close any active elections whose end time has passed
   const expiredElections = await prisma.election.findMany({
@@ -69,23 +74,37 @@ router.get('/', async (req, res) => {
 });
 
 // ── GET /api/elections/past/all ──────────────────────────────
-// Returns all closed/past elections the student was eligible to vote in.
+// Returns all closed/past elections the student was eligible to vote in or voted in.
+// Crucial: Elections where the voter actually cast a ballot are ALWAYS returned,
+// even after student level progression or graduation!
 router.get('/past/all', async (req, res) => {
-  const { faculty, department, level } = req.session.student;
+  const { matricNo, faculty, department, level } = req.session.student;
 
   const elections = await prisma.election.findMany({
     where: { status: 'closed' },
     orderBy: { endsAt: 'desc' },
   });
 
-  // Filter by election scope — school-wide, faculty, or department level
+  // Find all elections this student actually cast votes in
+  const votedRecords = await prisma.vote.findMany({
+    where: { voterMatricNo: matricNo },
+    select: { electionId: true },
+    distinct: ['electionId'],
+  });
+  const votedElectionIds = new Set(votedRecords.map(v => v.electionId));
+
+  // Filter: include if voter participated OR matches current scope
   const eligible = elections.filter((election) => {
+    if (votedElectionIds.has(election.id)) return true;
     if (election.electionType === 'school') return true;
     if (election.electionType === 'faculty' && election.scopeValue === faculty) return true;
     if (election.electionType === 'department' && election.scopeValue === department) return true;
     if (election.electionType === 'level' && election.scopeValue === level) return true;
     return false;
-  });
+  }).map(election => ({
+    ...election,
+    hasVoted: votedElectionIds.has(election.id)
+  }));
 
   return res.status(200).json({ elections: eligible });
 });
@@ -109,10 +128,10 @@ router.get('/:id', async (req, res) => {
     return res.status(404).json({ message: 'Election not found.' });
   }
 
-  // Fetch all positions this student has already voted in for this election
+  // Fetch all positions this student has already voted in for this election, including the level at vote time
   const castVotes = await prisma.vote.findMany({
     where: { electionId: req.params.id, voterMatricNo: matricNo },
-    select: { position: true, candidateId: true },
+    select: { position: true, candidateId: true, voterLevel: true, votedAt: true },
   });
 
   return res.status(200).json({ election, castVotes });
@@ -121,8 +140,12 @@ router.get('/:id', async (req, res) => {
 // ── POST /api/elections/:id/vote ─────────────────────────────
 // Student submits their votes. Accepts an array of { position, candidateId }.
 router.post('/:id/vote', async (req, res) => {
-  const { matricNo } = req.session.student;
+  const { matricNo, level, status } = req.session.student;
   const { votes } = req.body; // [{ position: 'President', candidateId: 'uuid' }, ...]
+
+  if (status === 'alumni') {
+    return res.status(403).json({ message: 'Alumni accounts cannot vote in active student elections.' });
+  }
 
   if (!Array.isArray(votes) || votes.length === 0) {
     return res.status(400).json({ message: 'A non-empty votes array is required.' });
@@ -166,13 +189,14 @@ router.post('/:id/vote', async (req, res) => {
     });
   }
 
-  // Record each vote
+  // Record each vote with the student's exact level at the time the ballot is cast
   await prisma.vote.createMany({
     data: normalizedVotes.map((v) => ({
       electionId: req.params.id,
       candidateId: v.candidateId,
       voterMatricNo: matricNo,
       position: v.position,
+      voterLevel: level || '100',
     })),
   });
 

@@ -1,9 +1,13 @@
 import React from 'react';
 
 const DashboardLayout = ({ user, onNavigate, activeTab, children }) => {
+  const displayName = typeof user === 'string'
+    ? user
+    : (user?.fullName || user?.matricNo || 'User');
+
   const getInitials = (name) => {
-    if (!name) return 'JD';
-    return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
+    if (!name || typeof name !== 'string') return 'JD';
+    return name.split(' ').filter(Boolean).map(n => n[0]).join('').toUpperCase().slice(0, 2) || 'JD';
   };
 
   const sidebarLinks = [
@@ -26,7 +30,7 @@ const DashboardLayout = ({ user, onNavigate, activeTab, children }) => {
         <div className="flex items-center space-x-sm md:space-x-base">
           <div className="flex items-center space-x-2">
             <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-on-primary font-bold text-xs">
-              {getInitials(user?.fullName || user || 'User')}
+              {getInitials(displayName)}
             </div>
           </div>
           <button 
@@ -49,7 +53,7 @@ const DashboardLayout = ({ user, onNavigate, activeTab, children }) => {
               <span className="material-symbols-outlined">person</span>
             </div>
             <div>
-              <p className="font-label-md text-label-md text-on-surface font-semibold truncate max-w-[120px]">{user?.fullName || user || 'User'}</p>
+              <p className="font-label-md text-label-md text-on-surface font-semibold truncate max-w-[120px]">{displayName}</p>
               <div className="flex items-center space-x-1 text-primary">
                 <span className="material-symbols-outlined text-[14px]">verified</span>
                 <span className="text-[10px] font-medium uppercase tracking-wider">Verified</span>
