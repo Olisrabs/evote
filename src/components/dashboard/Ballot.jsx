@@ -163,6 +163,10 @@ const Ballot = ({ user, election, selections, onNavigate, onSelectElection, onSe
     }
   };
 
+  return (
+    <DashboardLayout user={user} onNavigate={onNavigate} activeTab="active-elections">
+      <div className="w-full max-w-[640px] mx-auto flex flex-col justify-start">
+
         {/* Closing Alert Moved to Top and Height Reduced */}
         <div className="mb-sm p-sm bg-tertiary-fixed text-on-tertiary-fixed rounded-xl flex items-center space-x-sm border border-tertiary-container/20 shadow-sm">
           <span className="material-symbols-outlined text-tertiary text-xl">schedule</span>
