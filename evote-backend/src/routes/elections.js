@@ -7,7 +7,9 @@ const router = express.Router();
 
 // Short-lived in-memory cache to protect Render/Postgres from repeated 10MB election reads during active voting
 const electionCache = new Map();
+const photoCache = new Map();
 const CACHE_TTL_MS = 10_000;
+const PHOTO_CACHE_TTL_MS = 5 * 60_000;
 
 const getCached = (key) => {
   const entry = electionCache.get(key);
@@ -21,9 +23,66 @@ const setCached = (key, data) => {
 
 export const clearElectionsCache = () => {
   electionCache.clear();
+  photoCache.clear();
 };
 
-// All election routes require a logged-in student session
+const sanitizeElectionPhotos = (election) => {
+  if (!election || !Array.isArray(election.candidates)) return election;
+  return {
+    ...election,
+    candidates: election.candidates.map((c) => ({
+      ...c,
+      photoUrl:
+        c.photoUrl && (c.photoUrl.startsWith('data:') || c.photoUrl.length > 500)
+          ? `/api/elections/candidates/${c.id}/photo`
+          : (c.photoUrl || '/images.jpg'),
+    })),
+  };
+};
+
+const detectImageMime = (buf, fallbackMime) => {
+  if (buf.length >= 4) {
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+    if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return 'image/gif';
+    if (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46) return 'image/webp';
+  }
+  return fallbackMime && fallbackMime !== 'application/octet-stream' ? fallbackMime : 'image/jpeg';
+};
+
+// ── GET /api/elections/candidates/:candidateId/photo ─────────
+// Public cacheable image endpoint so <img> tags don't bloat /api/elections/:id JSON to 10MB+
+router.get('/candidates/:candidateId/photo', async (req, res) => {
+  const { candidateId } = req.params;
+  let cached = photoCache.get(candidateId);
+  if (!cached || Date.now() - cached.ts >= PHOTO_CACHE_TTL_MS) {
+    const candidate = await prisma.candidate.findUnique({
+      where: { id: candidateId },
+      select: { photoUrl: true },
+    });
+    if (!candidate || !candidate.photoUrl) {
+      return res.redirect('/images.jpg');
+    }
+    if (!candidate.photoUrl.startsWith('data:')) {
+      return res.redirect(candidate.photoUrl);
+    }
+    const match = candidate.photoUrl.match(/^data:([^;]+);base64,(.+)$/s);
+    if (!match) {
+      return res.redirect('/images.jpg');
+    }
+    const buf = Buffer.from(match[2], 'base64');
+    const mime = detectImageMime(buf, match[1]);
+    cached = { buf, mime, ts: Date.now() };
+    if (photoCache.size > 100) photoCache.clear();
+    photoCache.set(candidateId, cached);
+  }
+
+  res.setHeader('Content-Type', cached.mime);
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  return res.status(200).send(cached.buf);
+});
+
+// All remaining election routes require a logged-in student session
 router.use(requireAuth);
 
 // ── GET /api/elections ───────────────────────────────────────
@@ -60,7 +119,7 @@ router.get('/', async (req, res) => {
     }
 
     // Fetch genuinely active (and not yet expired) elections
-    elections = await prisma.election.findMany({
+    const rawElections = await prisma.election.findMany({
       where: {
         status: 'active',
         OR: [
@@ -81,6 +140,7 @@ router.get('/', async (req, res) => {
       orderBy: { startsAt: 'asc' },
     });
 
+    elections = isCompact ? rawElections : rawElections.map(sanitizeElectionPhotos);
     setCached(cacheKey, elections);
   }
 
@@ -149,7 +209,7 @@ router.get('/:id', async (req, res) => {
 
   let election = getCached(detailKey);
   if (!election) {
-    election = await prisma.election.findUnique({
+    const rawElection = await prisma.election.findUnique({
       where: { id: req.params.id },
       include: {
         candidates: {
@@ -158,7 +218,10 @@ router.get('/:id', async (req, res) => {
         },
       },
     });
-    if (election) setCached(detailKey, election);
+    if (rawElection) {
+      election = sanitizeElectionPhotos(rawElection);
+      setCached(detailKey, election);
+    }
   }
 
   if (!election) {
@@ -268,7 +331,8 @@ router.get('/:id/results', async (req, res) => {
     countMap[row.candidateId] = row._count._all;
   }
 
-  const results = election.candidates.map((candidate) => ({
+  const safeElection = sanitizeElectionPhotos(election);
+  const results = safeElection.candidates.map((candidate) => ({
     ...candidate,
     position: normalizePosition(candidate.position),
     voteCount: countMap[candidate.id] ?? 0,
@@ -281,7 +345,7 @@ router.get('/:id/results', async (req, res) => {
     return b.voteCount - a.voteCount;
   });
 
-  return res.status(200).json({ election, results });
+  return res.status(200).json({ election: safeElection, results });
 });
 
 export default router;

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { apiFetch } from '../../utils/api';
+import { apiFetch, resolveAssetUrl } from '../../utils/api';
 import DashboardLayout from './DashboardLayout';
 
 const LiveResults = ({ user, onNavigate }) => {
@@ -162,9 +162,13 @@ const LiveResults = ({ user, onNavigate }) => {
                       <div className="flex justify-between items-end mb-2">
                         <div className="flex items-center gap-3">
                           <img 
-                            src={res.photoUrl || '/images.jpg'}  
+                            src={resolveAssetUrl(res.photoUrl)}  
                             alt={res.fullName} 
                             className="w-10 h-10 rounded-full object-cover border border-outline-variant"
+                            onError={(e) => {
+                              e.currentTarget.onerror = null;
+                              e.currentTarget.src = '/images.jpg';
+                            }}
                           />
                           <div>
                             <span className="font-label-md font-bold text-on-surface">{res.fullName}</span>

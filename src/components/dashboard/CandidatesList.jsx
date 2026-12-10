@@ -1,8 +1,9 @@
 import DashboardLayout from './DashboardLayout';
 import { useHydratedElection } from '../../hooks/useHydratedElection';
+import { resolveAssetUrl } from '../../utils/api';
 
 const CandidatesList = ({ user, onNavigate, election, onSelectElection, onSelectCandidateProfile }) => {
-  const { activeElection, loadingElection } = useHydratedElection(election, onSelectElection, onNavigate);
+  const { activeElection, loadingElection, hydrationError, retryHydration } = useHydratedElection(election, onSelectElection, onNavigate);
 
   const candidates = [];
   if (activeElection && Array.isArray(activeElection.candidates)) {
@@ -18,7 +19,7 @@ const CandidatesList = ({ user, onNavigate, election, onSelectElection, onSelect
         party: c.studentId,
         description: c.manifestoSummary || (c.manifesto ? c.manifesto.substring(0, 150) : '') || 'No manifesto summary provided.',
         manifesto: c.manifesto || 'No manifesto details provided.',
-        photo: c.photoUrl || '/images.jpg',
+        photo: resolveAssetUrl(c.photoUrl),
       });
     });
   }
@@ -45,10 +46,21 @@ const CandidatesList = ({ user, onNavigate, election, onSelectElection, onSelect
         </header>
 
         {/* Candidate Grid */}
-        {loadingElection ? (
+        {loadingElection && !Array.isArray(activeElection?.candidates) ? (
           <div className="p-xl rounded-xl bg-white border border-outline-variant text-center">
             <div className="animate-spin h-8 w-8 border-4 border-primary border-t-transparent rounded-full mx-auto mb-3" />
             <p className="text-sm font-semibold text-on-surface-variant">Loading candidates...</p>
+          </div>
+        ) : hydrationError && !Array.isArray(activeElection?.candidates) ? (
+          <div className="p-xl rounded-xl bg-white border border-outline-variant text-center">
+            <span className="material-symbols-outlined text-[48px] text-error mb-2">cloud_off</span>
+            <p className="text-sm font-semibold text-on-surface mb-4">{hydrationError}</p>
+            <button
+              onClick={retryHydration}
+              className="px-6 py-2.5 bg-primary text-on-primary rounded-xl font-label-md font-bold hover:brightness-110 transition-all active:scale-95 shadow-sm"
+            >
+              Retry
+            </button>
           </div>
         ) : candidates.length === 0 ? (
           <div className="p-xl rounded-xl bg-surface-container/30 border border-outline/10 text-center text-outline">

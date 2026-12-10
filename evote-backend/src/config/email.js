@@ -58,6 +58,7 @@ export const sendOtpEmail = async (to, studentName, otp) => {
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
+    console.error('[Brevo API Error]', response.status, errorData);
     throw new Error(errorData.message || `Brevo API returned status ${response.status}`);
   }
 };

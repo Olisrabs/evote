@@ -301,6 +301,7 @@ const SignIn = ({ onNavigate, onLoginSuccess }) => {
                           type="text"
                           inputMode="numeric"
                           autoComplete="one-time-code"
+                          autoFocus
                           maxLength={6}
                           placeholder="Enter 6-digit code"
                           required

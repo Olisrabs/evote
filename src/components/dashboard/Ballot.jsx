@@ -1,15 +1,10 @@
 import { useState, useEffect } from 'react';
 import DashboardLayout from './DashboardLayout';
 import { useHydratedElection } from '../../hooks/useHydratedElection';
+import { resolveAssetUrl } from '../../utils/api';
 
-const Ballot = ({ user, election, selections, onNavigate, onSelectElection, onSelectCandidate, onSelectCandidateProfile }) => {
-  const [currentPositionIndex, setCurrentPositionIndex] = useState(0);
-  const [now, setNow] = useState(new Date());
-  const { activeElection, loadingElection } = useHydratedElection(election, onSelectElection, onNavigate);
-
-  useEffect(() => {
-    setCurrentPositionIndex(0);
-  }, [election?.id]);
+const ElectionCountdown = ({ endsAt }) => {
+  const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -17,6 +12,34 @@ const Ballot = ({ user, election, selections, onNavigate, onSelectElection, onSe
     }, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  if (!endsAt) return <span>Open</span>;
+  const diffMs = new Date(endsAt) - now;
+  if (diffMs <= 0) return <span>Closed</span>;
+
+  if (diffMs <= 3600000) {
+    const totalSecs = Math.floor(diffMs / 1000);
+    const hours = Math.floor(totalSecs / 3600);
+    const mins = Math.floor((totalSecs % 3600) / 60);
+    const secs = totalSecs % 60;
+    return <span>Closes in {hours}h {mins}m {secs}s remaining</span>;
+  }
+
+  const diffMins = Math.floor(diffMs / 60000);
+  const diffHours = Math.floor(diffMins / 60);
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays > 0) return <span>Closes in {diffDays}d {diffHours % 24}h remaining</span>;
+  if (diffHours > 0) return <span>Closes in {diffHours}h {diffMins % 60}m remaining</span>;
+  return <span>Closes in {diffMins}m remaining</span>;
+};
+
+const Ballot = ({ user, election, selections, onNavigate, onSelectElection, onSelectCandidate, onSelectCandidateProfile }) => {
+  const [currentPositionIndex, setCurrentPositionIndex] = useState(0);
+  const { activeElection, loadingElection, hydrationError, retryHydration } = useHydratedElection(election, onSelectElection, onNavigate);
+
+  useEffect(() => {
+    setCurrentPositionIndex(0);
+  }, [election?.id]);
 
   // Group candidates from the election by position
   const positionsMap = {};
@@ -41,18 +64,44 @@ const Ballot = ({ user, election, selections, onNavigate, onSelectElection, onSe
         party: c.studentId, // We can use student ID / matric no
         description: c.manifestoSummary || (c.manifesto ? c.manifesto.substring(0, 150) : '') || 'No manifesto summary provided.',
         manifesto: c.manifesto || 'No manifesto details provided.',
-        photo: c.photoUrl || '/images.jpg',
+        photo: resolveAssetUrl(c.photoUrl),
       });
     });
   }
   const positions = Object.values(positionsMap);
 
-  if (loadingElection) {
+  if (loadingElection && !Array.isArray(activeElection?.candidates)) {
     return (
       <DashboardLayout user={user} onNavigate={onNavigate} activeTab="active-elections">
         <div className="w-full max-w-[640px] mx-auto text-center py-12 bg-white border border-outline-variant rounded-2xl p-6 shadow-sm">
           <div className="animate-spin h-8 w-8 border-4 border-primary border-t-transparent rounded-full mx-auto mb-3" />
           <p className="font-body-md text-on-surface-variant">Loading ballot...</p>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
+  if (hydrationError && !Array.isArray(activeElection?.candidates)) {
+    return (
+      <DashboardLayout user={user} onNavigate={onNavigate} activeTab="active-elections">
+        <div className="w-full max-w-[640px] mx-auto text-center py-12 bg-white border border-outline-variant rounded-2xl p-6 shadow-sm">
+          <span className="material-symbols-outlined text-[48px] text-error mb-2">cloud_off</span>
+          <h2 className="font-headline-lg font-bold text-on-surface mb-2">Could Not Load Ballot</h2>
+          <p className="font-body-md text-on-surface-variant mb-6">{hydrationError}</p>
+          <div className="flex items-center justify-center gap-3">
+            <button
+              onClick={retryHydration}
+              className="px-6 py-2.5 bg-primary text-on-primary rounded-xl font-label-md font-bold hover:brightness-110 transition-all active:scale-95 shadow-sm"
+            >
+              Retry
+            </button>
+            <button
+              onClick={() => onNavigate('active-elections')}
+              className="px-6 py-2.5 border border-outline-variant text-on-surface rounded-xl font-label-md font-semibold hover:bg-surface-container transition-all"
+            >
+              Back
+            </button>
+          </div>
         </div>
       </DashboardLayout>
     );
@@ -114,39 +163,13 @@ const Ballot = ({ user, election, selections, onNavigate, onSelectElection, onSe
     }
   };
 
-  const getClosesIn = () => {
-    if (!activeElection?.endsAt) return 'Open';
-    const diffMs = new Date(activeElection.endsAt) - now;
-    if (diffMs <= 0) return 'Closed';
-    
-    // 1 hour or less
-    if (diffMs <= 3600000) {
-      const totalSecs = Math.floor(diffMs / 1000);
-      const hours = Math.floor(totalSecs / 3600);
-      const mins = Math.floor((totalSecs % 3600) / 60);
-      const secs = totalSecs % 60;
-      return `${hours}h ${mins}m ${secs}s remaining`;
-    }
-
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMins / 60);
-    const diffDays = Math.floor(diffHours / 24);
-    if (diffDays > 0) return `${diffDays}d ${diffHours % 24}h remaining`;
-    if (diffHours > 0) return `${diffHours}h ${diffMins % 60}m remaining`;
-    return `${diffMins}m remaining`;
-  };
-
-  return (
-    <DashboardLayout user={user} onNavigate={onNavigate} activeTab="active-elections">
-      <div className="w-full max-w-[640px] mx-auto flex flex-col justify-start">
-        
         {/* Closing Alert Moved to Top and Height Reduced */}
         <div className="mb-sm p-sm bg-tertiary-fixed text-on-tertiary-fixed rounded-xl flex items-center space-x-sm border border-tertiary-container/20 shadow-sm">
           <span className="material-symbols-outlined text-tertiary text-xl">schedule</span>
           <div className="flex-grow flex justify-between items-center">
             <p className="font-label-md text-label-md text-tertiary font-bold">Closing Soon</p>
             <p className="font-body-sm text-[13px] text-on-tertiary-fixed font-medium">
-              Closes in {getClosesIn()}
+              <ElectionCountdown endsAt={activeElection.endsAt} />
             </p>
           </div>
         </div>

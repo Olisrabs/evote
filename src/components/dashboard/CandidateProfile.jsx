@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { apiFetch } from '../../utils/api';
+import { apiFetch, resolveAssetUrl } from '../../utils/api';
 import DashboardLayout from './DashboardLayout';
 
 const CandidateProfile = ({ user, onNavigate, candidate, election, previousPage }) => {
@@ -45,7 +45,7 @@ const CandidateProfile = ({ user, onNavigate, candidate, election, previousPage 
   const position = candidate.position
     ? candidate.position.trim().replace(/\s+/g, ' ').toLowerCase().split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
     : 'Candidate';
-  const photo = directPhoto || resolvedPhoto || '/images.jpg';
+  const photo = resolveAssetUrl(directPhoto || resolvedPhoto);
   const manifesto = candidate.manifesto || 'No manifesto details provided by the candidate.';
   const summary = candidate.description || candidate.manifestoSummary || '';
 

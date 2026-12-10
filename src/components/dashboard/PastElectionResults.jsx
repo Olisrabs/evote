@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { apiFetch } from '../../utils/api';
+import { apiFetch, resolveAssetUrl } from '../../utils/api';
 import DashboardLayout from './DashboardLayout';
 
 const PastElectionResults = ({ user, election, onNavigate }) => {
@@ -88,7 +88,7 @@ const PastElectionResults = ({ user, election, onNavigate }) => {
       } : null,
       userVote: userVotedCandidate ? {
         name: userVotedCandidate.fullName,
-        photo: userVotedCandidate.photoUrl || '/images.jpg',
+        photo: resolveAssetUrl(userVotedCandidate.photoUrl),
         voterLevel: userVoteObj?.voterLevel,
         votedAt: userVoteObj?.votedAt,
       } : null
@@ -201,7 +201,11 @@ const PastElectionResults = ({ user, election, onNavigate }) => {
                               <img 
                                 alt={result.winner.fullName} 
                                 className="w-full h-full object-cover" 
-                                src={result.winner.photoUrl || '/images.jpg'}
+                                src={resolveAssetUrl(result.winner.photoUrl)}
+                                onError={(e) => {
+                                  e.currentTarget.onerror = null;
+                                  e.currentTarget.src = '/images.jpg';
+                                }}
                               />
                             </div>
                             <div className="flex-grow">

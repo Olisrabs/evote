@@ -2,6 +2,12 @@ export const API_BASE = import.meta.env.DEV
   ? ''
   : (import.meta.env.VITE_API_URL || 'https://evote-5ssz.onrender.com').replace(/\/$/, '');
 
+export const resolveAssetUrl = (url) => {
+  if (!url) return '/images.jpg';
+  if (url.startsWith('/api/')) return `${API_BASE}${url}`;
+  return url;
+};
+
 const STUDENT_TOKEN_KEY = 'studentToken';
 const ADMIN_TOKEN_KEY = 'adminToken';
 
