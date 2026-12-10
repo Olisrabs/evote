@@ -39,6 +39,7 @@ export const sendOtpEmail = async (to, studentName, otp) => {
         }
       ],
       subject: `Your ${schoolName} Voting Verification Code`,
+      textContent: `Hello ${studentName},\n\nYour verification code for ${schoolName} is: ${otp}\n\nThis code expires in 10 minutes. If you did not request this, ignore this email.`,
       htmlContent: `
         <div style="font-family: sans-serif; max-width: 480px; margin: 0 auto;">
           <h2 style="color: #1a1a1a;">Voting Verification Code</h2>
@@ -61,4 +62,7 @@ export const sendOtpEmail = async (to, studentName, otp) => {
     console.error('[Brevo API Error]', response.status, errorData);
     throw new Error(errorData.message || `Brevo API returned status ${response.status}`);
   }
+
+  const data = await response.json().catch(() => ({}));
+  console.log('[Brevo API Sent]', { to, messageId: data.messageId || null });
 };
