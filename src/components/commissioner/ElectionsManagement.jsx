@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { apiFetch } from '../../utils/api';
 
 const STATUS_STYLES = {
   active: 'bg-primary/10 text-primary',
@@ -29,7 +30,7 @@ export default function ElectionsManagement({ onNavigate }) {
   const fetchElections = useCallback(async () => {
     setLoading(true);
     try {
-      const r = await fetch('/api/admin/elections', { credentials: 'include' });
+      const r = await apiFetch('/api/admin/elections');
       if (r.status === 401 && onNavigate) {
         onNavigate('logout');
         return;
@@ -46,7 +47,7 @@ export default function ElectionsManagement({ onNavigate }) {
   const openManage = async (election) => {
     setManagingElection(election);
     setCandidatesLoading(true);
-    const r = await fetch(`/api/admin/elections/${election.id}/candidates`, { credentials: 'include' });
+    const r = await apiFetch(`/api/admin/elections/${election.id}/candidates`);
     const data = await r.json();
     setCandidates(data.candidates || []);
     setCandidatesLoading(false);
@@ -64,10 +65,9 @@ export default function ElectionsManagement({ onNavigate }) {
     setFormLoading(true);
     setError('');
     try {
-      const r = await fetch('/api/admin/elections', {
+      const r = await apiFetch('/api/admin/elections', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify(form),
       });
       const data = await safeJson(r);
@@ -87,10 +87,9 @@ export default function ElectionsManagement({ onNavigate }) {
   const handleStatusChange = async (electionId, newStatus) => {
     setStatusUpdating(electionId);
     try {
-      const r = await fetch(`/api/admin/elections/${electionId}/status`, {
+      const r = await apiFetch(`/api/admin/elections/${electionId}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({ status: newStatus }),
       });
       const data = await r.json();
@@ -119,10 +118,9 @@ export default function ElectionsManagement({ onNavigate }) {
     e.preventDefault();
     setCLoading(true);
     try {
-      const r = await fetch(`/api/admin/elections/${managingElection.id}/candidates`, {
+      const r = await apiFetch(`/api/admin/elections/${managingElection.id}/candidates`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify(cForm),
       });
       const data = await r.json();
@@ -141,7 +139,7 @@ export default function ElectionsManagement({ onNavigate }) {
 
   const handleDisqualify = async (candidateId) => {
     try {
-      const r = await fetch(`/api/admin/candidates/${candidateId}/disqualify`, { method: 'PATCH', credentials: 'include' });
+      const r = await apiFetch(`/api/admin/candidates/${candidateId}/disqualify`, { method: 'PATCH' });
       if (!r.ok) throw new Error('Failed');
       setCandidates(prev => prev.map(c => c.id === candidateId ? { ...c, isDisqualified: true } : c));
     } catch (err) {
@@ -151,7 +149,7 @@ export default function ElectionsManagement({ onNavigate }) {
 
   const handleReinstate = async (candidateId) => {
     try {
-      const r = await fetch(`/api/admin/candidates/${candidateId}/reinstate`, { method: 'PATCH', credentials: 'include' });
+      const r = await apiFetch(`/api/admin/candidates/${candidateId}/reinstate`, { method: 'PATCH' });
       if (!r.ok) throw new Error('Failed');
       setCandidates(prev => prev.map(c => c.id === candidateId ? { ...c, isDisqualified: false } : c));
     } catch (err) {
@@ -162,7 +160,7 @@ export default function ElectionsManagement({ onNavigate }) {
   const handleDeleteCandidate = async (candidateId) => {
     if (!confirm('Remove this candidate?')) return;
     try {
-      await fetch(`/api/admin/candidates/${candidateId}`, { method: 'DELETE', credentials: 'include' });
+      await apiFetch(`/api/admin/candidates/${candidateId}`, { method: 'DELETE' });
       setCandidates(prev => prev.filter(c => c.id !== candidateId));
       fetchElections();
     } catch (err) {

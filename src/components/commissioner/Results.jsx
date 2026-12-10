@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { apiFetch } from '../../utils/api';
 
 function exportToPDF(election, results) {
   const dateStr = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
@@ -58,7 +59,7 @@ export default function Results({ onNavigate }) {
 
   // Fetch all elections on mount
   useEffect(() => {
-    fetch('/api/admin/elections', { credentials: 'include' })
+    apiFetch('/api/admin/elections')
       .then(r => {
         if (r.status === 401 && onNavigate) {
           onNavigate('logout');
@@ -83,7 +84,7 @@ export default function Results({ onNavigate }) {
     setResults(null);
     setError('');
     try {
-      const r = await fetch(`/api/admin/elections/${id}/results`, { credentials: 'include' });
+      const r = await apiFetch(`/api/admin/elections/${id}/results`);
       const data = await r.json();
       if (!r.ok) throw new Error(data.message);
       setResults(data.results || []);

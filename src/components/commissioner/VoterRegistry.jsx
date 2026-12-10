@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { apiFetch } from '../../utils/api';
 
 // Parse a CSV text string into an array of student objects
 function parseCSV(text) {
@@ -83,7 +84,7 @@ export default function VoterRegistry({ onNavigate }) {
       if (facultyFilter) params.append('faculty', facultyFilter);
 
       const url = `/api/admin/voters?${params.toString()}`;
-      const r = await fetch(url, { credentials: 'include' });
+      const r = await apiFetch(url);
       if (r.status === 401 && onNavigate) {
         onNavigate('logout');
         return;
@@ -141,10 +142,9 @@ export default function VoterRegistry({ onNavigate }) {
     }
 
     try {
-      const r = await fetch('/api/admin/voters/upload', {
+      const r = await apiFetch('/api/admin/voters/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({ students: previewData }),
       });
       const data = await r.json();
@@ -170,10 +170,9 @@ export default function VoterRegistry({ onNavigate }) {
     const newStatus = voter.status === 'active' ? 'inactive' : 'active';
     setTogglingId(voter.matricNo);
     try {
-      const r = await fetch(`/api/admin/voters/${encodeURIComponent(voter.matricNo)}/status`, {
+      const r = await apiFetch(`/api/admin/voters/${encodeURIComponent(voter.matricNo)}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({ status: newStatus }),
       });
       if (!r.ok) throw new Error('Failed to update');
@@ -205,10 +204,9 @@ export default function VoterRegistry({ onNavigate }) {
     }
 
     try {
-      const r = await fetch('/api/admin/voters/upload', {
+      const r = await apiFetch('/api/admin/voters/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({ students: [{ ...addForm, status: 'active' }] }),
       });
       const data = await r.json();
@@ -232,7 +230,7 @@ export default function VoterRegistry({ onNavigate }) {
   const fetchProgressionPreview = async () => {
     setPreviewLoading(true);
     try {
-      const r = await fetch('/api/admin/academic/preview-progression', { credentials: 'include' });
+      const r = await apiFetch('/api/admin/academic/preview-progression');
       if (r.ok) {
         const data = await r.json();
         setProgressionPreview(data);
@@ -247,7 +245,7 @@ export default function VoterRegistry({ onNavigate }) {
   const fetchDeptConfigs = async () => {
     setDeptLoading(true);
     try {
-      const r = await fetch('/api/admin/departments', { credentials: 'include' });
+      const r = await apiFetch('/api/admin/departments');
       if (r.ok) {
         const data = await r.json();
         setDeptConfigs(data.departments || []);
@@ -262,10 +260,9 @@ export default function VoterRegistry({ onNavigate }) {
   const handleUpdateDeptConfig = async (deptName, newDuration) => {
     setSavingDept(true);
     try {
-      const r = await fetch('/api/admin/departments', {
+      const r = await apiFetch('/api/admin/departments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({
           department: deptName,
           durationYears: newDuration,
@@ -297,10 +294,9 @@ export default function VoterRegistry({ onNavigate }) {
     setSessionLoading(true);
     setError('');
     try {
-      const r = await fetch('/api/admin/academic/advance-session', {
+      const r = await apiFetch('/api/admin/academic/advance-session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({ sessionName }),
       });
       const data = await r.json();

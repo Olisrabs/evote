@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { apiFetch } from '../../utils/api';
 import DashboardLayout from './DashboardLayout';
 
 const LiveResults = ({ user, onNavigate }) => {
@@ -13,7 +14,7 @@ const LiveResults = ({ user, onNavigate }) => {
   useEffect(() => {
     const loadElections = async () => {
       try {
-        const rActive = await fetch('/api/elections', { credentials: 'include' });
+        const rActive = await apiFetch('/api/elections?compact=1');
 
         if (rActive.status === 401 && onNavigate) {
           onNavigate('logout');
@@ -43,7 +44,7 @@ const LiveResults = ({ user, onNavigate }) => {
     const loadResults = async () => {
       setLoading(true);
       try {
-        const r = await fetch(`/api/elections/${selectedElectionId}/results`, { credentials: 'include' });
+        const r = await apiFetch(`/api/elections/${selectedElectionId}/results`);
         if (r.status === 401 && onNavigate) {
           onNavigate('logout');
           return;

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { apiFetch } from '../../utils/api';
 import DashboardLayout from './DashboardLayout';
 
 const PastElectionResults = ({ user, election, onNavigate }) => {
@@ -13,13 +14,13 @@ const PastElectionResults = ({ user, election, onNavigate }) => {
     const loadResults = async () => {
       try {
         // Fetch results
-        const resR = await fetch(`/api/elections/${election.id}/results`, { credentials: 'include' });
+        const resR = await apiFetch(`/api/elections/${election.id}/results`);
         if (!resR.ok) throw new Error('Failed to load election results');
         const dataR = await resR.json();
         setResults(dataR.results || []);
 
         // Fetch user's votes
-        const resV = await fetch(`/api/elections/${election.id}`, { credentials: 'include' });
+        const resV = await apiFetch(`/api/elections/${election.id}`);
         if (resV.ok) {
           const dataV = await resV.json();
           setUserVotes(dataV.castVotes || []);

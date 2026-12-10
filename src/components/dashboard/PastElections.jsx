@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { apiFetch } from '../../utils/api';
 import DashboardLayout from './DashboardLayout';
 
 const PastElections = ({ user, onNavigate, onSelectElection }) => {
@@ -11,7 +12,7 @@ const PastElections = ({ user, onNavigate, onSelectElection }) => {
   useEffect(() => {
     const loadPastElections = async () => {
       try {
-        const r = await fetch('/api/elections/past/all', { credentials: 'include' });
+        const r = await apiFetch('/api/elections/past/all');
         if (r.status === 401 && onNavigate) {
           onNavigate('logout');
           return;

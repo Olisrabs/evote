@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { apiFetch } from '../utils/api';
 
 /**
  * Ensures an election object has its `candidates` array populated.
@@ -19,7 +20,7 @@ export function useHydratedElection(election, onSelectElection, onNavigate) {
     let cancelled = false;
     setLoadingElection(true);
 
-    fetch(`/api/elections/${election.id}`, { credentials: 'include' })
+    apiFetch(`/api/elections/${election.id}`)
       .then(async (r) => {
         if (r.status === 401 && onNavigate) {
           onNavigate('logout');

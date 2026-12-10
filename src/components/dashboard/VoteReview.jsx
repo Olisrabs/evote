@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { apiFetch } from '../../utils/api';
 import DashboardLayout from './DashboardLayout';
 import { useHydratedElection } from '../../hooks/useHydratedElection';
 
@@ -26,11 +27,10 @@ const VoteReview = ({ user, election, selections, onNavigate, onSelectElection, 
           candidateId: typeof candidate === 'object' ? candidate.id : candidate
         }));
 
-      const r = await fetch(`/api/elections/${activeElection.id}/vote`, {
+      const r = await apiFetch(`/api/elections/${activeElection.id}/vote`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ votes: votesPayload }),
-        credentials: 'include'
       });
 
       if (!r.ok) {

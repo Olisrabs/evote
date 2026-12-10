@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { apiFetch } from '../../utils/api';
 import DashboardLayout from './DashboardLayout';
 
 const CandidateProfile = ({ user, onNavigate, candidate, election, previousPage }) => {
@@ -13,7 +14,7 @@ const CandidateProfile = ({ user, onNavigate, candidate, election, previousPage 
     setResolvedPhoto(null);
     if (!candidate?.id || directPhoto || !electionId) return;
     let cancelled = false;
-    fetch(`/api/elections/${electionId}`, { credentials: 'include' })
+    apiFetch(`/api/elections/${electionId}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (cancelled || !data?.election?.candidates) return;
