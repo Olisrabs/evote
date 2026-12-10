@@ -321,14 +321,14 @@ export default function VoterRegistry({ onNavigate }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {/* DEV ONLY — manual add single student */}
-          <button
+          {/* <button
             onClick={() => setShowAddModal(true)}
             className="bg-secondary/10 text-secondary border border-secondary/20 px-3.5 py-2.5 rounded-xl font-semibold hover:bg-secondary/20 transition-all flex items-center gap-1.5 text-sm"
           >
             <span className="material-symbols-outlined text-[16px]">person_add</span>
             Add Student
             <span className="text-[10px] font-bold bg-secondary text-white px-1.5 py-0.5 rounded-md ml-0.5">DEV</span>
-          </button>
+          </button> */}
           <button
             onClick={() => {
               setShowDeptModal(true);
