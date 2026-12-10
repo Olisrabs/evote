@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { apiFetch, parseApiResponse, setAuthToken } from '../utils/api';
 
 const SignIn = ({ onNavigate, onLoginSuccess }) => {
   // Track which step of the flow we're on
@@ -19,36 +20,40 @@ const SignIn = ({ onNavigate, onLoginSuccess }) => {
   // ─── Step 1: Submit matric number + email ───────────────────
   const handleCredentialsSubmit = async (e) => {
     e.preventDefault();
-    if (!matricNo || !email) return;
+    const cleanMatric = matricNo.trim();
+    const cleanEmail = email.trim();
+    if (!cleanMatric || !cleanEmail) return;
 
     setIsLoading(true);
     setError('');
 
     try {
-      const res = await fetch('/api/auth/request-otp', {
+      const res = await apiFetch('/api/auth/request-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ matricNo, email }),
+        retryOnWake: true,
+        body: JSON.stringify({ matricNo: cleanMatric, email: cleanEmail }),
       });
 
-      const data = await res.json();
+      const { data, errorMessage } = await parseApiResponse(res);
 
       if (!res.ok) {
-        // Backend will return specific messages:
-        // "Student not found" — matric number not in eligible list
-        // "Email does not match our records" — wrong email for that matric
-        // "Your account is not active" — status != active
-        setError(data.message || 'Something went wrong. Please try again.');
+        setError(errorMessage || 'Something went wrong. Please try again.');
         return;
       }
 
       // OTP sent — move to step 2
+      setMatricNo(cleanMatric);
+      setEmail(cleanEmail);
       setStep('otp');
       startResendCooldown();
 
     } catch (err) {
-      setError('Unable to reach the server. Please check your connection.');
+      setError(
+        err?.name === 'AbortError'
+          ? 'The server took too long to respond. Please try again.'
+          : 'Unable to reach the server. Please check your connection and try again.'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -57,33 +62,43 @@ const SignIn = ({ onNavigate, onLoginSuccess }) => {
   // ─── Step 2: Submit OTP ─────────────────────────────────────
   const handleOtpSubmit = async (e) => {
     e.preventDefault();
-    if (!otp) return;
+    const cleanMatric = matricNo.trim();
+    const cleanOtp = otp.trim();
+    if (!cleanOtp) return;
 
     setIsLoading(true);
     setError('');
 
     try {
-      const res = await fetch('/api/auth/verify-otp', {
+      const res = await apiFetch('/api/auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ matricNo, otp }),
+        retryOnWake: true,
+        body: JSON.stringify({ matricNo: cleanMatric, otp: cleanOtp }),
       });
 
-      const data = await res.json();
+      const { data, errorMessage } = await parseApiResponse(res);
 
       if (!res.ok) {
-        setError(data.message || 'Invalid or expired OTP. Please try again.');
+        setError(errorMessage || 'Invalid or expired OTP. Please try again.');
         return;
       }
 
+      if (data?.token) {
+        setAuthToken('student', data.token);
+      }
+
       // Verified — pass student data up to parent
-      if (onLoginSuccess) {
+      if (onLoginSuccess && data?.student) {
         onLoginSuccess(data.student);
       }
 
     } catch (err) {
-      setError('Unable to reach the server. Please check your connection.');
+      setError(
+        err?.name === 'AbortError'
+          ? 'The server took too long to respond. Please try again.'
+          : 'Unable to reach the server. Please check your connection and try again.'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -106,21 +121,21 @@ const SignIn = ({ onNavigate, onLoginSuccess }) => {
     setError('');
 
     try {
-      const res = await fetch('/api/auth/request-otp', {
+      const res = await apiFetch('/api/auth/request-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ matricNo, email }),
+        retryOnWake: true,
+        body: JSON.stringify({ matricNo: matricNo.trim(), email: email.trim() }),
       });
 
-      const data = await res.json();
+      const { errorMessage } = await parseApiResponse(res);
       if (!res.ok) {
-        setError(data.message || 'Could not resend OTP.');
+        setError(errorMessage || 'Could not resend OTP.');
         return;
       }
       startResendCooldown();
     } catch {
-      setError('Unable to reach the server.');
+      setError('Unable to reach the server. Please check your connection and try again.');
     }
   };
 
@@ -198,10 +213,13 @@ const SignIn = ({ onNavigate, onLoginSuccess }) => {
                           id="matricNo"
                           type="text"
                           placeholder="e.g. CSC/2021/001"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
                           required
                           value={matricNo}
                           onChange={(e) => setMatricNo(e.target.value)}
-                          className="w-full pl-10 pr-4 py-3 bg-transparent border-none focus:outline-none focus:ring-0 text-body-md rounded-lg"
+                          className="w-full pl-10 pr-4 py-3 bg-transparent border-none focus:outline-none focus:ring-0 text-[16px] md:text-body-md rounded-lg"
                         />
                       </div>
                     </div>
@@ -217,10 +235,13 @@ const SignIn = ({ onNavigate, onLoginSuccess }) => {
                           id="email"
                           type="email"
                           placeholder="Enter your institution registered email"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
                           required
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
-                          className="w-full pl-10 pr-4 py-3 bg-transparent border-none focus:outline-none focus:ring-0 text-body-md rounded-lg"
+                          className="w-full pl-10 pr-4 py-3 bg-transparent border-none focus:outline-none focus:ring-0 text-[16px] md:text-body-md rounded-lg"
                         />
                       </div>
                       <p className="text-label-sm text-on-surface-variant mt-1">
@@ -279,12 +300,13 @@ const SignIn = ({ onNavigate, onLoginSuccess }) => {
                           id="otp"
                           type="text"
                           inputMode="numeric"
+                          autoComplete="one-time-code"
                           maxLength={6}
                           placeholder="Enter 6-digit code"
                           required
                           value={otp}
                           onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                          className="w-full pl-10 pr-4 py-3 bg-transparent border-none focus:outline-none focus:ring-0 text-body-md rounded-lg tracking-widest"
+                          className="w-full pl-10 pr-4 py-3 bg-transparent border-none focus:outline-none focus:ring-0 text-[16px] md:text-body-md rounded-lg tracking-widest"
                         />
                       </div>
                     </div>

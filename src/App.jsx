@@ -1,4 +1,5 @@
 import { useState, useEffect, Component } from 'react';
+import { apiFetch, clearAuthToken } from './utils/api';
 import Header from './components/Header';
 import Hero from './components/Hero';
 import HowItWorks from './components/HowItWorks';
@@ -232,17 +233,26 @@ function App() {
   useEffect(() => {
     const checkSession = async () => {
       if (!user && !adminUser) return;
+      const isCommissionerView = currentPage === 'commissioner' || currentPage === 'commissioner-login';
+
       try {
-        const r = await fetch('/api/auth/me', { credentials: 'include' });
-        if (r.status === 401) {
-          if (adminUser) {
+        if (isCommissionerView && adminUser) {
+          const r = await apiFetch('/api/auth/me?scope=admin', { scope: 'admin' });
+          if (r.status === 401) {
             safeRemoveStorage('admin');
+            clearAuthToken('admin');
             setAdminUser(null);
             setCurrentPage('commissioner-login');
             window.history.pushState({}, '', '/commissioner');
           }
-          if (user) {
+          return;
+        }
+
+        if (!isCommissionerView && user) {
+          const r = await apiFetch('/api/auth/me?scope=student', { scope: 'student' });
+          if (r.status === 401) {
             safeRemoveStorage('user');
+            clearAuthToken('student');
             setUser(null);
             setCurrentPage('landing');
             window.history.pushState({}, '', '/');
@@ -255,7 +265,7 @@ function App() {
     checkSession();
     const interval = setInterval(checkSession, 60000); // Check session every minute
     return () => clearInterval(interval);
-  }, [user, adminUser]);
+  }, [user, adminUser, currentPage]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -323,11 +333,11 @@ function App() {
     safeRemoveStorage('selectedElection');
     safeRemoveStorage('selectedCandidateProfile');
     safeRemoveStorage('selections');
+    clearAuthToken('all');
 
     try {
-      await fetch('/api/auth/admin-logout', {
+      await apiFetch('/api/auth/admin-logout', {
         method: 'POST',
-        credentials: 'include',
       });
     } catch (_) {}
 

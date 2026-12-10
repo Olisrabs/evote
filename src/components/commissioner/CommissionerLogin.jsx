@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { apiFetch, parseApiResponse, setAuthToken } from '../../utils/api';
 
 export default function CommissionerLogin({ onNavigate, onLoginSuccess }) {
   const [matricNo, setMatricNo] = useState('');
@@ -9,8 +10,10 @@ export default function CommissionerLogin({ onNavigate, onLoginSuccess }) {
   const handleLogin = async (e) => {
     e.preventDefault();
     setError('');
-    
-    if (!matricNo || !accessCode) {
+
+    const cleanMatric = matricNo.trim();
+    const cleanCode = accessCode.trim();
+    if (!cleanMatric || !cleanCode) {
       setError('Please fill in both fields.');
       return;
     }
@@ -18,27 +21,32 @@ export default function CommissionerLogin({ onNavigate, onLoginSuccess }) {
     setIsLoading(true);
 
     try {
-      const res = await fetch('/api/auth/admin-login', {
+      const res = await apiFetch('/api/auth/admin-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',   // ← required so browser stores the session cookie
-        body: JSON.stringify({ matricNo, accessCode }),
+        retryOnWake: true,
+        body: JSON.stringify({ matricNo: cleanMatric, accessCode: cleanCode }),
       });
 
-      let data;
-      try {
-        data = await res.json();
-      } catch (jsonErr) {
-        throw new Error('Unable to reach the server. Please check your connection.');
-      }
+      const { data, errorMessage } = await parseApiResponse(res);
 
       if (!res.ok) {
-        throw new Error(data.message || 'Failed to authenticate.');
+        throw new Error(errorMessage || 'Failed to authenticate.');
       }
 
-      onLoginSuccess(data.admin.fullName, 'admin');
+      if (data?.token) {
+        setAuthToken('admin', data.token);
+      }
+
+      onLoginSuccess(data?.admin?.fullName || cleanMatric, 'admin');
     } catch (err) {
-      setError(err.message);
+      setError(
+        err?.name === 'AbortError'
+          ? 'The server took too long to respond. Please try again.'
+          : (err?.message === 'Failed to fetch' || err?.message === 'Load failed'
+              ? 'Unable to reach the server. Please check your connection and try again.'
+              : err.message)
+      );
     } finally {
       setIsLoading(false);
     }
@@ -72,7 +80,10 @@ export default function CommissionerLogin({ onNavigate, onLoginSuccess }) {
                   type="text"
                   value={matricNo}
                   onChange={(e) => setMatricNo(e.target.value)}
-                  className="w-full bg-surface-container border border-outline/20 rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all text-on-surface"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  className="w-full bg-surface-container border border-outline/20 rounded-xl pl-10 pr-4 py-3 text-[16px] sm:text-sm focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all text-on-surface"
                   placeholder="Enter your admin ID"
                   required
                 />
@@ -87,7 +98,10 @@ export default function CommissionerLogin({ onNavigate, onLoginSuccess }) {
                   type="password"
                   value={accessCode}
                   onChange={(e) => setAccessCode(e.target.value)}
-                  className="w-full bg-surface-container border border-outline/20 rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all text-on-surface"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  className="w-full bg-surface-container border border-outline/20 rounded-xl pl-10 pr-4 py-3 text-[16px] sm:text-sm focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all text-on-surface"
                   placeholder="Enter secure access code"
                   required
                 />
