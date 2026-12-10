@@ -11,6 +11,7 @@ import prisma from './config/database.js';
 dotenv.config();
 
 const app = express();
+app.set('trust proxy', 1);
 
 // ── CORS ─────────────────────────────────────────────────────
 const allowedOrigins = [
@@ -34,6 +35,7 @@ app.use(cors({
     callback(new Error(`CORS: origin '${origin}' not allowed`));
   },
   credentials: true,
+  allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 
 // ── Body Parser ───────────────────────────────────────────────

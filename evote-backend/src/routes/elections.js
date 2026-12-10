@@ -5,14 +5,34 @@ import { normalizePosition } from '../utils/position.js';
 
 const router = express.Router();
 
+// Short-lived in-memory cache to protect Render/Postgres from repeated 10MB election reads during active voting
+const electionCache = new Map();
+const CACHE_TTL_MS = 10_000;
+
+const getCached = (key) => {
+  const entry = electionCache.get(key);
+  if (entry && Date.now() - entry.ts < CACHE_TTL_MS) return entry.data;
+  return null;
+};
+
+const setCached = (key, data) => {
+  electionCache.set(key, { data, ts: Date.now() });
+};
+
+export const clearElectionsCache = () => {
+  electionCache.clear();
+};
+
 // All election routes require a logged-in student session
 router.use(requireAuth);
 
 // ── GET /api/elections ───────────────────────────────────────
 // Returns all active elections the student is eligible to vote in.
 // Any 'active' election whose endsAt has passed is automatically closed first.
+// Supports ?compact=1 to omit candidate payloads/photos on list & polling views.
 router.get('/', async (req, res) => {
-  const { matricNo, faculty, department, level, status } = req.session.student;
+  const { matricNo, faculty, department, level, status } = req.student || req.session.student;
+  const isCompact = req.query.compact === '1';
   const now = new Date();
 
   // Alumni accounts cannot participate in active elections
@@ -20,37 +40,49 @@ router.get('/', async (req, res) => {
     return res.status(200).json({ elections: [], isAlumni: true, message: 'Alumni accounts have read-only access to historical past elections.' });
   }
 
-  // Auto-close any active elections whose end time has passed
-  const expiredElections = await prisma.election.findMany({
-    where: { status: 'active', endsAt: { lt: now } },
-    select: { id: true },
-  });
+  const cacheKey = isCompact ? 'active:compact' : 'active:full';
+  let elections = getCached(cacheKey);
 
-  if (expiredElections.length > 0) {
-    const expiredIds = expiredElections.map(e => e.id);
-    await prisma.election.updateMany({
-      where: { id: { in: expiredIds } },
-      data: { status: 'closed' },
+  if (!elections) {
+    // Auto-close any active elections whose end time has passed
+    const expiredElections = await prisma.election.findMany({
+      where: { status: 'active', endsAt: { lt: now } },
+      select: { id: true },
     });
-  }
 
-  // Now fetch only genuinely active (and not yet expired) elections
-  const elections = await prisma.election.findMany({
-    where: {
-      status: 'active',
-      OR: [
-        { endsAt: null },
-        { endsAt: { gte: now } },
-      ],
-    },
-    include: {
-      candidates: {
-        where: { isDisqualified: false },
-        orderBy: { fullName: 'asc' },
+    if (expiredElections.length > 0) {
+      const expiredIds = expiredElections.map(e => e.id);
+      await prisma.election.updateMany({
+        where: { id: { in: expiredIds } },
+        data: { status: 'closed' },
+      });
+      clearElectionsCache();
+    }
+
+    // Fetch genuinely active (and not yet expired) elections
+    elections = await prisma.election.findMany({
+      where: {
+        status: 'active',
+        OR: [
+          { endsAt: null },
+          { endsAt: { gte: now } },
+        ],
       },
-    },
-    orderBy: { startsAt: 'asc' },
-  });
+      ...(isCompact
+        ? {}
+        : {
+            include: {
+              candidates: {
+                where: { isDisqualified: false },
+                orderBy: { fullName: 'asc' },
+              },
+            },
+          }),
+      orderBy: { startsAt: 'asc' },
+    });
+
+    setCached(cacheKey, elections);
+  }
 
   const votedElections = await prisma.vote.findMany({
     where: { voterMatricNo: matricNo },
@@ -58,7 +90,7 @@ router.get('/', async (req, res) => {
   });
   const votedElectionIds = new Set(votedElections.map(v => v.electionId));
 
-  // Filter by election scope — school-wide, faculty, or department level
+  // Filter by election scope — school-wide, faculty, department, or level
   const eligible = elections.filter((election) => {
     if (election.electionType === 'school') return true;
     if (election.electionType === 'faculty' && election.scopeValue === faculty) return true;
@@ -78,7 +110,7 @@ router.get('/', async (req, res) => {
 // Crucial: Elections where the voter actually cast a ballot are ALWAYS returned,
 // even after student level progression or graduation!
 router.get('/past/all', async (req, res) => {
-  const { matricNo, faculty, department, level } = req.session.student;
+  const { matricNo, faculty, department, level } = req.student || req.session.student;
 
   const elections = await prisma.election.findMany({
     where: { status: 'closed' },
@@ -112,17 +144,22 @@ router.get('/past/all', async (req, res) => {
 // ── GET /api/elections/:id ───────────────────────────────────
 // Returns a single election with candidates and the student's voting status.
 router.get('/:id', async (req, res) => {
-  const { matricNo } = req.session.student;
+  const { matricNo } = req.student || req.session.student;
+  const detailKey = `election:${req.params.id}`;
 
-  const election = await prisma.election.findUnique({
-    where: { id: req.params.id },
-    include: {
-      candidates: {
-        where: { isDisqualified: false },
-        orderBy: { position: 'asc' },
+  let election = getCached(detailKey);
+  if (!election) {
+    election = await prisma.election.findUnique({
+      where: { id: req.params.id },
+      include: {
+        candidates: {
+          where: { isDisqualified: false },
+          orderBy: { position: 'asc' },
+        },
       },
-    },
-  });
+    });
+    if (election) setCached(detailKey, election);
+  }
 
   if (!election) {
     return res.status(404).json({ message: 'Election not found.' });
@@ -140,7 +177,7 @@ router.get('/:id', async (req, res) => {
 // ── POST /api/elections/:id/vote ─────────────────────────────
 // Student submits their votes. Accepts an array of { position, candidateId }.
 router.post('/:id/vote', async (req, res) => {
-  const { matricNo, level, status } = req.session.student;
+  const { matricNo, level, status } = req.student || req.session.student;
   const { votes } = req.body; // [{ position: 'President', candidateId: 'uuid' }, ...]
 
   if (status === 'alumni') {
@@ -204,12 +241,19 @@ router.post('/:id/vote', async (req, res) => {
 });
 
 // ── GET /api/elections/:id/results ──────────────────────────
-// Returns results for active or closed elections.
+// Returns results for active or closed elections using a single groupBy query.
 router.get('/:id/results', async (req, res) => {
-  const election = await prisma.election.findUnique({
-    where: { id: req.params.id },
-    include: { candidates: true },
-  });
+  const [election, voteCounts] = await Promise.all([
+    prisma.election.findUnique({
+      where: { id: req.params.id },
+      include: { candidates: true },
+    }),
+    prisma.vote.groupBy({
+      by: ['candidateId'],
+      where: { electionId: req.params.id },
+      _count: { _all: true },
+    }),
+  ]);
 
   if (!election) {
     return res.status(404).json({ message: 'Election not found.' });
@@ -219,14 +263,16 @@ router.get('/:id/results', async (req, res) => {
     return res.status(403).json({ message: 'Results are only available for active or closed elections.' });
   }
 
-  const results = await Promise.all(
-    election.candidates.map(async (candidate) => {
-      const voteCount = await prisma.vote.count({
-        where: { candidateId: candidate.id },
-      });
-      return { ...candidate, position: normalizePosition(candidate.position), voteCount };
-    })
-  );
+  const countMap = {};
+  for (const row of voteCounts) {
+    countMap[row.candidateId] = row._count._all;
+  }
+
+  const results = election.candidates.map((candidate) => ({
+    ...candidate,
+    position: normalizePosition(candidate.position),
+    voteCount: countMap[candidate.id] ?? 0,
+  }));
 
   // Sort by position then by vote count descending
   results.sort((a, b) => {

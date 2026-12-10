@@ -1,6 +1,8 @@
 import express from 'express';
 import prisma from '../config/database.js';
 import { normalizePosition } from '../utils/position.js';
+import { extractBearerToken, verifyAuthToken } from '../utils/authToken.js';
+import { clearElectionsCache } from './elections.js';
 
 const router = express.Router();
 
@@ -14,14 +16,33 @@ const getCache = (key) => {
 const setCache = (key, data) => { cache[key] = { data, ts: Date.now() }; };
 const clearCache = (...keys) => keys.forEach(k => delete cache[k]);
 
-// ── requireAdmin — trusts session data, skips DB re-fetch on every request ─
-const requireAdmin = (req, res, next) => {
-  if (!req.session?.admin?.matricNo) {
-    return res.status(401).json({ message: 'Admin authentication required.' });
+// ── requireAdmin — supports session cookie and Bearer token fallback ──
+const requireAdmin = async (req, res, next) => {
+  if (req.session?.admin?.matricNo) {
+    req.admin = req.session.admin;
+    return next();
   }
-  // Session data is already verified at login; attach it directly
-  req.admin = req.session.admin;
-  next();
+
+  const bearer = verifyAuthToken(extractBearerToken(req));
+  if (bearer?.role === 'admin' && bearer.matricNo) {
+    try {
+      const admin = await prisma.admin.findUnique({
+        where: { matricNo: bearer.matricNo },
+        select: { matricNo: true, fullName: true, role: true, isActive: true },
+      });
+      if (admin && admin.isActive) {
+        const adminPayload = { matricNo: admin.matricNo, fullName: admin.fullName, role: admin.role };
+        req.admin = adminPayload;
+        if (req.session) req.session.admin = adminPayload;
+        return next();
+      }
+    } catch (err) {
+      console.error('[requireAdmin] Bearer verification error:', err);
+      return res.status(500).json({ message: 'Internal server error.' });
+    }
+  }
+
+  return res.status(401).json({ message: 'Admin authentication required.' });
 };
 
 router.use(requireAdmin);
@@ -81,9 +102,10 @@ router.post('/elections', async (req, res) => {
         scopeValue: scopeValue || null,
         startsAt: startsAt ? new Date(startsAt) : null,
         endsAt: endsAt ? new Date(endsAt) : null,
-        createdBy: req.session.admin.matricNo,
+        createdBy: (req.admin || req.session.admin).matricNo,
       },
     });
+    clearElectionsCache();
     return res.status(201).json({ election });
   } catch (err) {
     return res.status(500).json({ message: err.message });
@@ -102,6 +124,7 @@ router.patch('/elections/:id/status', async (req, res) => {
       where: { id: req.params.id },
       data: { status },
     });
+    clearElectionsCache();
     return res.status(200).json({ election });
   } catch (err) {
     return res.status(500).json({ message: err.message });
@@ -143,6 +166,7 @@ router.post('/elections/:id/candidates', async (req, res) => {
         photoUrl: photoUrl || '/images.jpg',
       },
     });
+    clearElectionsCache();
     return res.status(201).json({ candidate });
   } catch (err) {
     return res.status(500).json({ message: err.message });
@@ -156,6 +180,7 @@ router.patch('/candidates/:id/disqualify', async (req, res) => {
       where: { id: req.params.id },
       data: { isDisqualified: true },
     });
+    clearElectionsCache();
     return res.status(200).json({ candidate });
   } catch (err) {
     return res.status(500).json({ message: err.message });
@@ -169,6 +194,7 @@ router.patch('/candidates/:id/reinstate', async (req, res) => {
       where: { id: req.params.id },
       data: { isDisqualified: false },
     });
+    clearElectionsCache();
     return res.status(200).json({ candidate });
   } catch (err) {
     return res.status(500).json({ message: err.message });
@@ -179,6 +205,7 @@ router.patch('/candidates/:id/reinstate', async (req, res) => {
 router.delete('/candidates/:id', async (req, res) => {
   try {
     await prisma.candidate.delete({ where: { id: req.params.id } });
+    clearElectionsCache();
     return res.status(200).json({ message: 'Candidate removed.' });
   } catch (err) {
     return res.status(500).json({ message: err.message });

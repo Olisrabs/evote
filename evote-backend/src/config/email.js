@@ -21,6 +21,7 @@ export const sendOtpEmail = async (to, studentName, otp) => {
 
   const response = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
+    signal: AbortSignal.timeout(15000),
     headers: {
       'accept': 'application/json',
       'api-key': apiKey,
