@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { apiFetch } from '../../utils/api';
 import DashboardLayout from './DashboardLayout';
 
@@ -16,12 +16,15 @@ const ActiveElections = ({ user, onNavigate, onSelectElection }) => {
     return () => clearInterval(timer);
   }, []);
 
+  const onNavigateRef = useRef(onNavigate);
+  onNavigateRef.current = onNavigate;
+
   useEffect(() => {
     const loadElections = async () => {
       try {
         const r = await apiFetch('/api/elections?compact=1');
-        if (r.status === 401 && onNavigate) {
-          onNavigate('logout');
+        if (r.status === 401 && onNavigateRef.current) {
+          onNavigateRef.current('logout');
           return;
         }
         if (!r.ok) throw new Error('Failed to load active elections');
@@ -42,7 +45,7 @@ const ActiveElections = ({ user, onNavigate, onSelectElection }) => {
     // Re-check every 60 s so expired elections disappear without a page reload
     const interval = setInterval(loadElections, 60_000);
     return () => clearInterval(interval);
-  }, [onNavigate]);
+  }, []);
 
   const getClosesIn = (endsAtStr) => {
     const diffMs = new Date(endsAtStr) - now;

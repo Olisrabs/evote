@@ -37,7 +37,7 @@ export function useHydratedElection(election, onSelectElection, onNavigate) {
     setLoadingElection(true);
     setHydrationError('');
 
-    apiFetch(`/api/elections/${election.id}`)
+    apiFetch(`/api/elections/${election.id}`, { timeoutMs: 45000 })
       .then(async (r) => {
         if (r.status === 401 && onNavigateRef.current) {
           onNavigateRef.current('logout');

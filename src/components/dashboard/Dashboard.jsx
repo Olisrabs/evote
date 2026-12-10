@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { apiFetch } from '../../utils/api';
 import DashboardLayout from './DashboardLayout';
 
@@ -15,12 +15,15 @@ const Dashboard = ({ user, onNavigate, onLogout, onSelectElection }) => {
     return () => clearInterval(timer);
   }, []);
 
+  const onLogoutRef = useRef(onLogout);
+  onLogoutRef.current = onLogout;
+
   useEffect(() => {
     const loadElections = async () => {
       try {
         const r = await apiFetch('/api/elections?compact=1');
-        if (r.status === 401 && onLogout) {
-          onLogout();
+        if (r.status === 401 && onLogoutRef.current) {
+          onLogoutRef.current();
           return;
         }
         if (!r.ok) throw new Error('Failed to load active elections');
@@ -33,7 +36,7 @@ const Dashboard = ({ user, onNavigate, onLogout, onSelectElection }) => {
       }
     };
     loadElections();
-  }, [onLogout]);
+  }, []);
 
   const getClosesIn = (endsAt) => {
     const diffMs = new Date(endsAt) - now;
